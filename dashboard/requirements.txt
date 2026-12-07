@@ -1,7 +1,7 @@
 # Savoir SEO dashboard: web app + worker dependencies (direct, pinned).
 # The audit engine also needs the repository's ../requirements.txt.
 # requirements.lock pins the full tested set (engine + dashboard).
-fastapi==0.165.0
+fastapi==0.165.1
 starlette==1.10.0
 uvicorn==0.55.0
 Jinja2==3.1.6
