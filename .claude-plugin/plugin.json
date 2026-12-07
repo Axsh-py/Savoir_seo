@@ -1,14 +1,13 @@
 {
-  "name": "claude-seo",
-  "version": "2.7.1",
-  "description": "Comprehensive SEO analysis plugin for Claude Code. 29 sub-skills (22 core + 1 orchestrator + 1 framework + 5 extension mirrors) and 20 sub-agents cover technical SEO, content quality, schema, sitemaps, Core Web Vitals, local SEO, backlinks, AI/GEO, ecommerce, hreflang, SXO, clustering, drift monitoring, and Google APIs. Includes optional extensions, SPA-aware rendering, portability, and hardened SSRF/DNS-rebinding safe fetchers.",
+  "name": "savoir-seo",
+  "version": "1.0.0",
+  "description": "Savoir SEO: SEO audit and fix platform for Savoir Privé Properties. 29 sub-skills (22 core + 1 orchestrator + 1 framework + 5 extension mirrors) and 20 sub-agents cover technical SEO, content quality, schema, sitemaps, Core Web Vitals, local SEO, backlinks, AI/GEO, ecommerce, hreflang, SXO, clustering, drift monitoring, and Google APIs. Includes optional extensions, SPA-aware rendering, portability, and hardened SSRF/DNS-rebinding safe fetchers.",
   "author": {
-    "name": "AgriciDaniel",
-    "url": "https://github.com/AgriciDaniel"
+    "name": "Savoir Privé Properties",
+    "url": "https://www.savoirproperties.com/"
   },
   "license": "MIT",
-  "homepage": "https://claude-seo.md",
-  "repository": "https://github.com/AgriciDaniel/claude-seo",
+  "homepage": "https://www.savoirproperties.com/",
   "keywords": [
     "seo",
     "technical-seo",

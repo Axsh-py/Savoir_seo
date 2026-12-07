@@ -303,7 +303,7 @@ def probe_image_format(
 
     Cross-origin images (and probes without ``base_url``) are always fetched
     with ``public_only=True`` so untrusted page markup cannot steer image
-    probes to hosts in ``CLAUDE_SEO_LOCAL_TARGETS``.
+    probes to hosts in ``SAVOIR_SEO_LOCAL_TARGETS``.
     """
     result = {
         "served_format": None,

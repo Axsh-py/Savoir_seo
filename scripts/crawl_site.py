@@ -67,7 +67,7 @@ ROBOTS_OK = "ok"
 ROBOTS_UNAVAILABLE_4XX = "unavailable_4xx"
 ROBOTS_UNREACHABLE = "unreachable_disallow_all"
 ROBOTS_SERVER_ERROR = "server_error_disallow_all"
-ROBOTS_USER_AGENT = "ClaudeSEO"
+ROBOTS_USER_AGENT = "SavoirSEO"
 
 _TRACKING_PARAMS = frozenset({"fbclid", "gclid", "ref", "mc_cid", "mc_eid"})
 _SITEMAP_LINE_RE = re.compile(r"^\s*sitemap\s*:\s*(\S+)\s*$", re.IGNORECASE)

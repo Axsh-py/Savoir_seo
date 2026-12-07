@@ -1,7 +1,7 @@
 """v2.7.1: the Profound and SE Ranking keys must be usable, not just stored.
 
 v2.7.1 moved both keys out of ~/.claude/settings.json into
-~/.config/claude-seo/<vendor>.json, but nothing read them back. These tests
+~/.config/savoir-seo/<vendor>.json, but nothing read them back. These tests
 cover the request helpers (the key reaches the documented auth header of the
 official host and nowhere else) and the installer follow-ups (legacy
 settings.json entry removed, skill pointed at an install that has a runtime).
@@ -80,7 +80,7 @@ class _FakeNetwork:
 
 
 def _configure(monkeypatch, tmp_path, env_var, cfg_file, key=SECRET):
-    monkeypatch.setenv("CLAUDE_SEO_PROFILE_DIR", str(tmp_path))
+    monkeypatch.setenv("SAVOIR_SEO_PROFILE_DIR", str(tmp_path))
     monkeypatch.delenv(env_var, raising=False)
     if key is not None:
         (tmp_path / cfg_file).write_text(json.dumps({env_var: key}), encoding="utf-8")
@@ -313,8 +313,8 @@ def test_helper_has_no_key_argument_and_is_reachable_through_the_launcher(
 
     # Both SKILL.md files route every command through the helper via the launcher.
     skill = (ROOT / "extensions" / ext / "skills" / f"seo-{ext}" / "SKILL.md").read_text(encoding="utf-8")
-    assert f'"${{CLAUDE_PLUGIN_ROOT}}/scripts/claude-seo" run --extension {ext} {script}' in skill
-    assert f"`~/.config/claude-seo/{cfg_file}` directly into context" in skill
+    assert f'"${{CLAUDE_PLUGIN_ROOT}}/scripts/savoir-seo" run --extension {ext} {script}' in skill
+    assert f"`~/.config/savoir-seo/{cfg_file}` directly into context" in skill
     assert "## Security" in skill
     assert len(skill.splitlines()) < 500
 
@@ -330,7 +330,7 @@ def test_helper_runs_as_a_script_from_the_manual_layouts(
     core = skills / "seo" / "scripts"
     core.mkdir(parents=True)
     shutil.copy(ROOT / "scripts" / "url_safety.py", core / "url_safety.py")
-    env = {k: v for k, v in os.environ.items() if k not in (env_var, "CLAUDE_SEO_PROFILE_DIR", "PYTHONPATH")}
+    env = {k: v for k, v in os.environ.items() if k not in (env_var, "SAVOIR_SEO_PROFILE_DIR", "PYTHONPATH")}
     env["HOME"] = str(tmp_path / "home")
     for scripts_dir in (skills / "seo" / "extensions" / ext / "scripts", skills / f"seo-{ext}" / "scripts"):
         scripts_dir.mkdir(parents=True)
@@ -352,7 +352,7 @@ def test_helper_runs_as_a_script_from_the_manual_layouts(
 def _run_installer(installer: Path, home: Path, key: str = "new-key-123") -> subprocess.CompletedProcess:
     env = os.environ.copy()
     env["HOME"] = str(home)
-    for name in ("CLAUDE_SEO_PROFILE_DIR", "CLAUDE_PLUGIN_ROOT"):
+    for name in ("SAVOIR_SEO_PROFILE_DIR", "CLAUDE_PLUGIN_ROOT"):
         env.pop(name, None)
     return subprocess.run(
         ["bash", str(installer)], input=f"{key}\n", text=True, capture_output=True, env=env, timeout=60
@@ -379,7 +379,7 @@ def test_install_sh_removes_legacy_settings_entry_through_a_symlink(
     res = _run_installer(ROOT / "extensions" / ext / "install.sh", home)
     assert res.returncode == 0, res.stdout + res.stderr
 
-    cfg = home / ".config" / "claude-seo" / cfg_file
+    cfg = home / ".config" / "savoir-seo" / cfg_file
     assert json.loads(cfg.read_text(encoding="utf-8"))[env_var] == "new-key-123"
     assert link.is_symlink(), "the symlink must survive; the target is rewritten"
     settings = json.loads(real_settings.read_text(encoding="utf-8"))
@@ -405,7 +405,7 @@ def test_install_sh_leaves_settings_alone_without_a_legacy_entry(
         assert res.returncode == 0, res.stdout + res.stderr
         assert settings.read_text(encoding="utf-8") == content
         assert "removed legacy" not in res.stdout
-        assert (home / ".config" / "claude-seo" / cfg_file).is_file()
+        assert (home / ".config" / "savoir-seo" / cfg_file).is_file()
 
 
 def _fake_checkout(tmp_path: Path, ext: str) -> Path:
@@ -415,7 +415,7 @@ def _fake_checkout(tmp_path: Path, ext: str) -> Path:
                     ignore=shutil.ignore_patterns("__pycache__"))
     (checkout / "skills" / "seo").mkdir(parents=True)
     (checkout / ".claude-plugin").mkdir()
-    (checkout / ".claude-plugin" / "plugin.json").write_text('{"name": "claude-seo"}', encoding="utf-8")
+    (checkout / ".claude-plugin" / "plugin.json").write_text('{"name": "savoir-seo"}', encoding="utf-8")
     return checkout
 
 
@@ -442,11 +442,11 @@ def test_install_sh_prefers_newest_plugin_install_over_its_own_checkout(
     home = tmp_path / "plugin_home"
     cache = home / ".claude" / "plugins" / "cache"
     for market, version in (("m1", "2.9.0"), ("m1", "2.10.0"), ("m1", "2.2.0"), ("m2", "2.7.1"), ("m1", "tmp-build")):
-        (cache / market / "claude-seo" / version / "skills" / "seo").mkdir(parents=True)
+        (cache / market / "savoir-seo" / version / "skills" / "seo").mkdir(parents=True)
     res = _run_installer(installer, home)
     assert res.returncode == 0, res.stdout + res.stderr
     text = (home / skill).read_text(encoding="utf-8")
-    assert f'"{cache}/m1/claude-seo/2.10.0/scripts/claude-seo"' in text
+    assert f'"{cache}/m1/savoir-seo/2.10.0/scripts/savoir-seo"' in text
     assert str(checkout) not in text
     assert "${CLAUDE_PLUGIN_ROOT}" not in text
 
@@ -459,12 +459,12 @@ def test_install_sh_prefers_newest_plugin_install_over_its_own_checkout(
     dev.mkdir()
     res = _run_installer(installer, dev)
     assert res.returncode == 0, res.stdout + res.stderr
-    assert f'"{checkout}/scripts/claude-seo"' in (dev / skill).read_text(encoding="utf-8")
+    assert f'"{checkout}/scripts/savoir-seo"' in (dev / skill).read_text(encoding="utf-8")
 
     # 4. Even then, an installed plugin still wins over the clone.
     res = _run_installer(installer, home)
     assert res.returncode == 0, res.stdout + res.stderr
-    assert f'"{cache}/m1/claude-seo/2.10.0/scripts/claude-seo"' in (home / skill).read_text(encoding="utf-8")
+    assert f'"{cache}/m1/savoir-seo/2.10.0/scripts/savoir-seo"' in (home / skill).read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("ext,env_var,cfg_file,host,header,prefix,get_path,post_path", VENDORS, ids=VENDOR_IDS)

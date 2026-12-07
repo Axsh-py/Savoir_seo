@@ -1,4 +1,4 @@
-# DataForSEO Extension Uninstaller for Claude SEO (Windows)
+# DataForSEO Extension Uninstaller for Savoir SEO (Windows)
 
 $ErrorActionPreference = "Stop"
 
@@ -26,7 +26,7 @@ $settingsFile = "$env:USERPROFILE\.claude.json"
 if (Test-Path $settingsFile) {
     $pyCmd = $null
     $candidates = @()
-    if ($env:CLAUDE_SEO_PYTHON) { $candidates += @{ Exe = $env:CLAUDE_SEO_PYTHON; Args = @() } }
+    if ($env:SAVOIR_SEO_PYTHON) { $candidates += @{ Exe = $env:SAVOIR_SEO_PYTHON; Args = @() } }
     $candidates += @(
         @{ Exe = 'py'; Args = @('-3') },
         @{ Exe = 'python3'; Args = @() },
@@ -71,7 +71,7 @@ if 'mcpServers' in settings and 'dataforseo' in settings['mcpServers']:
         except OSError:
             pass
         if os.name == 'nt':
-            sid = os.environ.get('CLAUDE_SEO_WIN_SID', '').strip()
+            sid = os.environ.get('SAVOIR_SEO_WIN_SID', '').strip()
             if not sid:
                 try:
                     res = subprocess.run(['whoami', '/user', '/fo', 'csv', '/nh'], check=False, capture_output=True, text=True, timeout=10)
@@ -91,12 +91,12 @@ if 'mcpServers' in settings and 'dataforseo' in settings['mcpServers']:
         raise
     print('  ok')
 '@
-        $env:CLAUDE_SEO_WIN_SID = $Sid
+        $env:SAVOIR_SEO_WIN_SID = $Sid
         try {
             $result = $pyScript | & $pyCmd.Exe @($pyCmd.Args + @('-', $settingsFile)) 2>&1
             $pyExit = $LASTEXITCODE
         } finally {
-            Remove-Item Env:CLAUDE_SEO_WIN_SID -ErrorAction SilentlyContinue
+            Remove-Item Env:SAVOIR_SEO_WIN_SID -ErrorAction SilentlyContinue
         }
         if ($pyExit -eq 0) {
             Write-Host "  [OK] Removed dataforseo from ~/.claude.json" -ForegroundColor Green

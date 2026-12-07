@@ -1,0 +1,12 @@
+{
+  "product": "Savoir SEO",
+  "version": "1.0.0",
+  "tag": "v1.0.0",
+  "repo_url": "https://github.com/Axsh-py/Savoir_seo",
+  "upstream": {
+    "name": "claude-seo",
+    "url": "https://github.com/AgriciDaniel/claude-seo",
+    "version": "2.7.1",
+    "commit": "b209a0976b2bf5b1363c537c2505a53c2680316f"
+  }
+}

@@ -12,7 +12,7 @@ competitors) plus AI Share-of-Voice across 5 AI platforms.
 
 The installer detects both plugin and manual (`~/.claude/skills/seo`)
 installations, prompts for an API key (hidden input), and writes
-`SERANKING_API_KEY` atomically to `~/.config/claude-seo/seranking.json`
+`SERANKING_API_KEY` atomically to `~/.config/savoir-seo/seranking.json`
 (mode `0600` on Unix; restricted to your Windows user SID via `icacls` on
 Windows). Credentials are kept out of `~/.claude/settings.json`.
 
@@ -22,7 +22,7 @@ Windows). Credentials are kept out of `~/.claude/settings.json`.
 - On a manual install, it copies `SKILL.md` into
   `~/.claude/skills/seo-seranking/` with its launcher path rewritten for
   the manual layout and installs `seranking_auth.py` and `seranking_api.py`.
-- Set `CLAUDE_SEO_PROFILE_DIR` to use a different config directory.
+- Set `SAVOIR_SEO_PROFILE_DIR` to use a different config directory.
 - Setting the `SERANKING_API_KEY` environment variable overrides the
   config file.
 
@@ -44,9 +44,9 @@ its environment, and the environment variable overrides the config file.
 
 ## Where the skill points
 
-The installed skill calls the claude-seo launcher by absolute path. The
+The installed skill calls the savoir-seo launcher by absolute path. The
 installer picks, in order: a manual install (`~/.claude/skills/seo`),
-`CLAUDE_PLUGIN_ROOT` when set, the newest claude-seo version in
+`CLAUDE_PLUGIN_ROOT` when set, the newest savoir-seo version in
 `~/.claude/plugins/cache` (2.10.0 counts as newer than 2.9.0), and only then
 the checkout it is run from, and that only when the checkout has its own
 runtime (`.venv`). Cloning the repository just to run this installer therefore
@@ -58,7 +58,7 @@ installer after a plugin update so the path follows the new version.
 Check credential status without printing the key:
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run --extension seranking seranking_auth.py --status
+"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run --extension seranking seranking_auth.py --status
 ```
 
 Expected JSON output: `{"configured": true, "source": "config"}` (or
@@ -68,7 +68,7 @@ Then make one real request. The helper reads the key itself, sends it only
 to the vendor's API host, and prints the JSON response (never the key):
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run --extension seranking seranking_api.py GET /v1/account/subscription
+"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run --extension seranking seranking_api.py GET /v1/account/subscription
 ```
 
 It exits with code 2 and "no SE Ranking API key is configured" when the
@@ -77,7 +77,7 @@ installer has not been run.
 Then test the skill:
 
 ```
-/seo seranking ai-visibility "Claude SEO"
+/seo seranking ai-visibility "Savoir SEO"
 ```
 
 Expected output: the AI search figures SE Ranking returns per engine
@@ -87,7 +87,7 @@ credit cost and you have agreed to it.
 ## Rotate key
 
 Re-run the installer; it overwrites `SERANKING_API_KEY` in
-`~/.config/claude-seo/seranking.json` atomically (`tempfile` + `replace`)
+`~/.config/savoir-seo/seranking.json` atomically (`tempfile` + `replace`)
 without touching other settings.
 
 ## Uninstall
@@ -96,7 +96,7 @@ without touching other settings.
 ./extensions/seranking/uninstall.sh
 ```
 
-`uninstall.sh` removes `~/.config/claude-seo/seranking.json`, any manual
+`uninstall.sh` removes `~/.config/savoir-seo/seranking.json`, any manual
 skill copies, and any legacy `SERANKING_API_KEY` entry from
 `~/.claude/settings.json`.
 
@@ -106,7 +106,7 @@ has no personal skill copy):
 ```powershell
 Remove-Item -Recurse -Force "$HOME\.claude\skills\seo-seranking" -ErrorAction SilentlyContinue
 Remove-Item -Recurse -Force "$HOME\.claude\skills\seo\extensions\seranking" -ErrorAction SilentlyContinue
-Remove-Item -Force "$HOME\.config\claude-seo\seranking.json" -ErrorAction SilentlyContinue
+Remove-Item -Force "$HOME\.config\savoir-seo\seranking.json" -ErrorAction SilentlyContinue
 ```
 
 There is no `uninstall.ps1`, so also remove a legacy `SERANKING_API_KEY`

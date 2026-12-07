@@ -7,9 +7,9 @@ if (process.argv.some(arg => /[\\/]unlighthouse-ci(?:\.cjs)?$/i.test(arg))) {
   const https = require('node:https');
   const net = require('node:net');
   const tls = require('node:tls');
-  const proxy = new URL(process.env.CLAUDE_SEO_GUARD_PROXY);
+  const proxy = new URL(process.env.SAVOIR_SEO_GUARD_PROXY);
   const proxyPort = Number(proxy.port);
-  const proxyAuth = process.env.CLAUDE_SEO_GUARD_PROXY_AUTH || '';
+  const proxyAuth = process.env.SAVOIR_SEO_GUARD_PROXY_AUTH || '';
   const directHttpRequest = http.request;
   const directHttpsRequest = https.request;
 

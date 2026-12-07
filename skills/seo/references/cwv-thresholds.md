@@ -97,14 +97,14 @@ October 2026 dataset (published 2026-11-11)
 
 ```bash
 # PageSpeed Insights API + CrUX (bundled script, reads the configured Google API key)
-"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run pagespeed_check.py URL --json
+"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run pagespeed_check.py URL --json
 
 # Raw PageSpeed Insights API call (replace YOUR_API_KEY with your key)
 curl -H "X-Goog-Api-Key: YOUR_API_KEY" \
   "https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url=URL"
 
 # Local Lighthouse (guarded bundled wrapper: pins lighthouse@13.5.0 and routes Chromium through url_safety.py + browser_proxy.py)
-"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run lighthouse_agentic.py URL --local --categories performance,seo,accessibility,best-practices
+"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run lighthouse_agentic.py URL --local --categories performance,seo,accessibility,best-practices
 ```
 
 ## Performance Tooling Updates (2025-2026)

@@ -1,4 +1,4 @@
-# Banana Image Generation Extension for Claude SEO
+# Banana Image Generation Extension for Savoir SEO
 
 Generate production-ready SEO images using AI: OG/social previews, blog heroes,
 product photography, infographics, and more. Powered by Google Gemini via the
@@ -9,7 +9,7 @@ banana Creative Director pipeline.
 > This extension wraps [Claude Banana](https://github.com/AgriciDaniel/banana-claude)
 > for SEO-specific use cases. Install the standalone skill for general-purpose image generation.
 
-- **Claude SEO** installed (`~/.claude/skills/seo/`)
+- **Savoir SEO** installed (`~/.claude/skills/seo/`)
 - **Node.js 22+** with npx
 - **Google AI API key** (free at [aistudio.google.com/apikey](https://aistudio.google.com/apikey))
 - **ImageMagick** (optional, for post-processing)
@@ -21,7 +21,7 @@ banana Creative Director pipeline.
 ```
 
 The installer will:
-1. Verify Claude SEO is installed
+1. Verify Savoir SEO is installed
 2. Prompt for your Google AI API key (if nanobanana-mcp not already configured)
 3. Install the `seo-image-gen` skill and agent
 4. Configure the MCP server in `~/.claude.json`
@@ -39,7 +39,7 @@ The installer will:
 
 CSV batch planning helper:
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run --extension banana batch.py --csv requests.csv --model "$NANOBANANA_MODEL"
+"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run --extension banana batch.py --csv requests.csv --model "$NANOBANANA_MODEL"
 ```
 
 ## Use Case Defaults

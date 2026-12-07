@@ -281,7 +281,7 @@ def query_search_analytics(
                 "The signed-in Google account has no access to it: add that account "
                 "(a service account email, or your own) in Google Search Console > "
                 "Settings > Users and permissions, or use your own account with "
-                "CLAUDE_SEO_GOOGLE_AUTH=adc after gcloud auth application-default login."
+                "SAVOIR_SEO_GOOGLE_AUTH=adc after gcloud auth application-default login."
             )
         elif status == 404:
             result["error"] = (

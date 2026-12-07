@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Savoir SEO [1.0.0] - 2026-12-03
+
+First Savoir SEO release, forked from claude-seo v2.7.1 (commit b209a09).
+
+### Changed
+
+- Renamed the product to Savoir SEO: plugin and marketplace `savoir-seo`,
+  launcher `scripts/savoir-seo`, environment variables `SAVOIR_SEO_*`, config
+  in `~/.config/savoir-seo`, runtime data in a `savoir-seo` data directory,
+  crawler User-Agent token `SavoirSEO`. `/seo` commands are unchanged.
+- Installers resolve the release source from a local package, `SAVOIR_SEO_SOURCE`,
+  or the configured Savoir release repository (`SAVOIR_SEO_REPO` / `release.json`).
+- The marketplace no longer lists the upstream seo-cockpit companion.
+
+### Added
+
+- Hosted dashboard (`dashboard/`): multi-website projects, Single Page and Site
+  audits as background jobs, findings with raw vs rendered evidence, run
+  comparison, branded PDF/HTML/XLSX export, and the Audit + Fix workflow.
+
+---
+
+# Upstream claude-seo history
+
 ## [Unreleased]
 
 ### Documentation

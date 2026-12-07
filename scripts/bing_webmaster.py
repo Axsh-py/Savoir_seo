@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Bing Webmaster Tools API client for Claude SEO.
+Bing Webmaster Tools API client for Savoir SEO.
 
 Queries the Bing Webmaster API for inbound link data, referring domain counts,
 and comparison between properties accessible to the same API account.
@@ -47,7 +47,7 @@ _last_request_time = 0
 
 
 def load_bing_webmaster_config() -> dict:
-    """Load Bing Webmaster / IndexNow credentials from ~/.config/claude-seo/bing-webmaster.json."""
+    """Load Bing Webmaster / IndexNow credentials from ~/.config/savoir-seo/bing-webmaster.json."""
     if not os.path.exists(BING_CONFIG_PATH):
         return {}
     _chmod_quiet(BING_CONFIG_PATH, 0o600)
@@ -105,7 +105,7 @@ def _bing_request(endpoint: str, api_key: str, params: Optional[dict] = None,
 
     headers = {
         "Content-Type": "application/json",
-        "User-Agent": "ClaudeSEO/1.8.0",
+        "User-Agent": "SavoirSEO/1.8.0",
     }
 
     try:
@@ -580,13 +580,13 @@ def main():
             sys.exit(1)
         args.competitor_url = comp
 
-    # Get API key (env var -> ~/.config/claude-seo/bing-webmaster.json -> backlinks-api.json)
+    # Get API key (env var -> ~/.config/savoir-seo/bing-webmaster.json -> backlinks-api.json)
     api_key = resolve_bing_api_key()
     if not api_key:
         result = {
             "status": "error",
             "data": None,
-            "error": "No Bing Webmaster API key configured. Run backlinks_auth.py --setup through the claude-seo launcher.",
+            "error": "No Bing Webmaster API key configured. Run backlinks_auth.py --setup through the savoir-seo launcher.",
             "metadata": {"source": "bing_webmaster"},
         }
         if args.json:

@@ -92,7 +92,7 @@ def test_preload_guards_node_http_and_https_requests():
         "https.request = guardedHttps",
         "http.get =",
         "https.get =",
-        "new URL(process.env.CLAUDE_SEO_GUARD_PROXY)",
+        "new URL(process.env.SAVOIR_SEO_GUARD_PROXY)",
         "CONNECT ${authority}",
     ):
         assert needle in text
@@ -108,7 +108,7 @@ def test_run_keeps_guard_active_during_unlighthouse_process(monkeypatch, tmp_pat
         proxy_flag = next(arg for arg in config["puppeteerOptions"]["args"]
                           if arg.startswith("--proxy-server="))
         proxy = urlsplit(proxy_flag.removeprefix("--proxy-server="))
-        assert kwargs["env"]["CLAUDE_SEO_GUARD_PROXY"] == proxy.geturl()
+        assert kwargs["env"]["SAVOIR_SEO_GUARD_PROXY"] == proxy.geturl()
         assert "unlighthouse_http_proxy.cjs" in kwargs["env"]["NODE_OPTIONS"]
         with socket.create_connection((proxy.hostname, proxy.port), timeout=3) as client:
             client.sendall(b"GET http://127.0.0.1:9999/ HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
@@ -162,7 +162,7 @@ def test_node_preflight_redirect_cannot_reach_internal_server(monkeypatch):
     monkeypatch.setattr(browser_proxy, "_destination", mapped_destination)
     driver = """
       process.argv[1] = 'C:/test/unlighthouse-ci.cjs';
-      require(process.env.CLAUDE_SEO_PRELOAD);
+      require(process.env.SAVOIR_SEO_PRELOAD);
       const http = require('node:http');
       function get(url) {
         http.get(url, response => {
@@ -171,15 +171,15 @@ def test_node_preflight_redirect_cannot_reach_internal_server(monkeypatch):
           else { console.log(response.statusCode); process.exit(0); }
         }).on('error', error => { console.error(error); process.exit(1); });
       }
-      get(process.env.CLAUDE_SEO_TEST_URL);
+      get(process.env.SAVOIR_SEO_TEST_URL);
     """
     try:
         with browser_proxy.guarded_proxy() as proxy:
             env = os.environ.copy()
             env.update({
-                "CLAUDE_SEO_GUARD_PROXY": proxy,
-                "CLAUDE_SEO_PRELOAD": str(ROOT / "scripts" / "unlighthouse_http_proxy.cjs"),
-                "CLAUDE_SEO_TEST_URL": f"http://public-egress.example:{public.server_port}/",
+                "SAVOIR_SEO_GUARD_PROXY": proxy,
+                "SAVOIR_SEO_PRELOAD": str(ROOT / "scripts" / "unlighthouse_http_proxy.cjs"),
+                "SAVOIR_SEO_TEST_URL": f"http://public-egress.example:{public.server_port}/",
             })
             proc = subprocess.run([ul.shutil.which("node"), "-e", driver], env=env,
                                   capture_output=True, text=True, timeout=15, check=False)
@@ -299,4 +299,4 @@ def test_installer_detects_plugin_install_paths():
     assert "CLAUDE_PLUGIN_ROOT" in text
     assert "plugins/cache" in text
     # The old unconditional abort before any plugin-path check is gone.
-    assert '[ ! -d "${SKILL_DIR}/seo" ] && { echo "✗ claude-seo base not installed."; exit 1; }' not in text
+    assert '[ ! -d "${SKILL_DIR}/seo" ] && { echo "✗ savoir-seo base not installed."; exit 1; }' not in text

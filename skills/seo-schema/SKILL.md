@@ -8,7 +8,7 @@ argument-hint: "[url]"
 license: MIT
 metadata:
   author: AgriciDaniel
-  version: "2.7.1"
+  version: "1.0.0"
   category: seo
 ---
 
@@ -16,7 +16,7 @@ metadata:
 
 ## Detection
 
-1. Extract JSON-LD with `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run parse_html.py --url <url> --json`
+1. Extract JSON-LD with `"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run parse_html.py --url <url> --json`
    (or scan `<script type="application/ld+json">` in the page source). Flag any
    block without `@context` or `@type`: Google cannot attach it to an entity (a
    rating in such a block does not reach the Product). A `@graph` container is

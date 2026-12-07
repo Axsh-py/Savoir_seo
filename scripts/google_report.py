@@ -95,14 +95,14 @@ else:
 # ─── Brand Colors ────────────────────────────────────────────────────────────
 
 BRAND = {
-    "primary": "#1e3a5f",     # Navy (headers, borders)
+    "primary": "#141414",     # Savoir near-black (headers, borders)
     "secondary": "#4a5568",    # Warm gray
-    "accent": "#b8860b",       # Dark gold
+    "accent": "#8c7646",       # Savoir muted gold
     "success": "#2d6a4f",      # Forest green (pass/good)
     "warning": "#d4740e",      # Warm amber (warnings)
     "danger": "#c53030",       # Deep red (fail/critical)
     "dark": "#1a1a2e",         # Dark navy
-    "light_bg": "#faf9f7",     # Warm cream
+    "light_bg": "#f7f3ea",     # Savoir ivory
     "grid": "#d6d3cc",         # Warm border
     "muted": "#6b7280",        # Muted text
 }
@@ -110,7 +110,7 @@ BRAND = {
 _HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 
-def _sanitize_hex_color(value, default: str = "#1e3a5f") -> str:
+def _sanitize_hex_color(value, default: str = "#141414") -> str:
     """Return a validated #RRGGBB hex color string, or default if invalid."""
     if value is None:
         return default
@@ -824,7 +824,7 @@ def chart_index_status(data: dict, output_dir: Path) -> str:
 def _build_css(
     domain: str,
     report_label: str = "Google SEO Report",
-    accent_color: str = "#1e3a5f",
+    accent_color: str = "#141414",
 ) -> str:
     """
     Professional A4 print CSS + responsive 960px screen workbench CSS.
@@ -840,7 +840,7 @@ def _build_css(
   :root {{
     --bg-canvas: #f4f2ec;
     --bg-surface: #ffffff;
-    --bg-subtle: #faf9f7;
+    --bg-subtle: #f7f3ea;
     --bg-header-row: #f7f6f3;
     --bg-stripe: #fdfcfa;
     --text-main: #1e293b;
@@ -850,7 +850,7 @@ def _build_css(
     --border-warm: #d6d3cc;
     --border-light: #e5e7eb;
     --brand-navy: {accent};
-    --brand-gold: #b8860b;
+    --brand-gold: #8c7646;
     --brand-green: #2d6a4f;
     --brand-amber: #d4740e;
     --brand-red: #c53030;
@@ -934,7 +934,7 @@ def _build_css(
 
   .cover-gold-rule {{
     height: 1.2mm;
-    background: #b8860b;
+    background: #8c7646;
     width: 100%;
   }}
 
@@ -965,7 +965,7 @@ def _build_css(
 
   .title-page .badge {{
     display: inline-block;
-    background: #faf9f7;
+    background: #f7f3ea;
     border: 1px solid #d6d3cc;
     border-radius: 14px;
     padding: 3px 12px;
@@ -1010,7 +1010,7 @@ def _build_css(
     padding: 1.5mm 4mm;
     border: 1px solid #d6d3cc;
     border-radius: 5px;
-    background: #faf9f7;
+    background: #f7f3ea;
     overflow-wrap: anywhere;
     margin-right: 2.5mm;
     vertical-align: middle;
@@ -1073,7 +1073,7 @@ def _build_css(
   }}
 
   .cover-fallback-panel {{
-    background: #faf9f7;
+    background: #f7f3ea;
     border: 1px solid #e2e8f0;
     border-radius: 6px;
     padding: 3.5mm 4.5mm;
@@ -1131,7 +1131,7 @@ def _build_css(
   }}
 
   .cover-kpi-card {{
-    background: #faf9f7;
+    background: #f7f3ea;
     border: 1px solid #e2e8f0;
     border-top: 2.5px solid {accent};
     border-radius: 5px;
@@ -1157,7 +1157,7 @@ def _build_css(
   }}
 
   .cover-takeaway {{
-    background: #faf9f7;
+    background: #f7f3ea;
     border: 1px solid #e2e8f0;
     border-left: 3.5px solid {accent};
     border-radius: 4px;
@@ -1863,7 +1863,7 @@ def _build_css(
 
   .viewport-desktop {{ background: var(--brand-navy); color: {accent_fg}; }}
   .viewport-mobile {{ background: #2d6a4f; }}
-  .viewport-tablet {{ background: #b8860b; }}
+  .viewport-tablet {{ background: #8c7646; }}
 
   .screenshot-img,
   .screenshot-card img {{
@@ -1903,7 +1903,7 @@ def _build_css(
     [data-theme="dark"] {{
       --bg-canvas: #ffffff;
       --bg-surface: #ffffff;
-      --bg-subtle: #faf9f7;
+      --bg-subtle: #f7f3ea;
       --bg-header-row: #f7f6f3;
       --bg-stripe: #fdfcfa;
       --text-main: #1e293b;
@@ -1913,7 +1913,7 @@ def _build_css(
       --border-warm: #d6d3cc;
       --border-light: #e5e7eb;
       --brand-navy: {accent};
-      --brand-gold: #b8860b;
+      --brand-gold: #8c7646;
       --brand-green: #2d6a4f;
       --brand-amber: #d4740e;
       --brand-red: #c53030;
@@ -2236,7 +2236,7 @@ def _build_workbench_toolbar(domain: str, categories: list, storage_key: str = "
                 seen.add(slug)
                 cat_options.append(f'<option value="{escape(slug)}">{escape(name)}</option>')
     options_html = "".join(cat_options)
-    resolved_key = storage_key or f"claude-seo:{_slugify(domain)}:default:00000000"
+    resolved_key = storage_key or f"savoir-seo:{_slugify(domain)}:default:00000000"
     return (
         f'<header class="workbench-toolbar no-print" role="region" '
         f'aria-label="Report Workbench Controls" data-domain="{escape(_slugify(domain))}" '
@@ -2273,7 +2273,7 @@ def _build_workbench_script() -> str:
   var toolbar = document.querySelector(".workbench-toolbar");
   if (!toolbar) return;
 
-  var domainKey = toolbar.getAttribute("data-storage-key") || ("claude-seo:" + (toolbar.getAttribute("data-domain") || "report") + ":default:00000000");
+  var domainKey = toolbar.getAttribute("data-storage-key") || ("savoir-seo:" + (toolbar.getAttribute("data-domain") || "report") + ":default:00000000");
   var themeKey = domainKey + ":theme";
   var state = { severity: "all", category: "all", query: "", checked: {} };
 
@@ -2655,7 +2655,7 @@ def _build_cover_score_ring_svg(
     score,
     score_label=None,
     score_suffix="/100",
-    accent_color="#1e3a5f",
+    accent_color="#141414",
 ) -> str:
     """Build an inline SVG radial score donut ring for the executive cover."""
     accent = _sanitize_hex_color(accent_color, default=BRAND["primary"])
@@ -2737,7 +2737,7 @@ def _build_cover_score_ring_svg(
     )
 
 
-def _build_cover_radar_svg(categories, accent_color="#1e3a5f") -> str:
+def _build_cover_radar_svg(categories, accent_color="#141414") -> str:
     """Build an inline SVG category radar/spider chart when >= 3 categories are scored."""
     accent = _sanitize_hex_color(accent_color, default=BRAND["primary"])
     scored = []
@@ -2839,7 +2839,7 @@ def _build_cover_radar_svg(categories, accent_color="#1e3a5f") -> str:
     return "\n".join(parts)
 
 
-def _build_cover_fallback_panel(data, categories, meta_items, accent_color="#1e3a5f") -> str:
+def _build_cover_fallback_panel(data, categories, meta_items, accent_color="#141414") -> str:
     """Build a clean right-hand cover summary panel when fewer than 3 scored categories exist."""
     accent = _sanitize_hex_color(accent_color, default=BRAND["primary"])
     data = _as_dict(data)
@@ -2931,7 +2931,7 @@ def _count_findings_by_severity(data) -> dict:
     return counts
 
 
-def _build_cover_kpi_strip(data, accent_color="#1e3a5f") -> str:
+def _build_cover_kpi_strip(data, accent_color="#141414") -> str:
     """Build the 4-tile executive proof strip when audit stats exist."""
     data = _as_dict(data)
     meta = _as_dict(data.get("meta"))
@@ -3018,7 +3018,7 @@ def _build_cover_kpi_strip(data, accent_color="#1e3a5f") -> str:
     return "\n".join(lines)
 
 
-def _build_cover_takeaway_box(data, accent_color="#1e3a5f") -> str:
+def _build_cover_takeaway_box(data, accent_color="#141414") -> str:
     """Build the bottom Executive Takeaway box with clamped verdict and top 3 priorities."""
     summary = _as_dict(_as_dict(data).get("summary"))
     verdict_raw = summary.get("verdict")
@@ -3077,12 +3077,12 @@ def _build_title_page(
     data=None,
     prepared_by=None,
     client_name=None,
-    accent_color="#1e3a5f",
+    accent_color="#141414",
     recheck_date=None,
 ):
     """Build the clean editorial single-page A4 executive cover."""
     accent = _sanitize_hex_color(accent_color, default=BRAND["primary"])
-    author = str(prepared_by).strip() if prepared_by and str(prepared_by).strip() else "Claude SEO"
+    author = str(prepared_by).strip() if prepared_by and str(prepared_by).strip() else "Savoir SEO"
     client = str(client_name).strip() if client_name and str(client_name).strip() else ""
     data_dict = _as_dict(data)
     summary = _as_dict(data_dict.get("summary"))
@@ -3308,7 +3308,7 @@ def _category_weight_pct(category: dict, is_fraction_scale: Optional[bool] = Non
     return _DEFAULT_CATEGORY_WEIGHTS.get(name_key)
 
 
-def _build_category_score_svg(categories, accent_color="#1e3a5f") -> str:
+def _build_category_score_svg(categories, accent_color="#141414") -> str:
     """Build an infinite-DPI inline SVG horizontal bar chart for audit category scores."""
     accent = _sanitize_hex_color(accent_color, default=BRAND["primary"])
     cat_list = [c for c in _as_list(categories) if isinstance(c, dict)]
@@ -3585,7 +3585,7 @@ def _collect_quadrant_items(data: dict, max_items: int = 10) -> list:
     return selected
 
 
-def _build_effort_impact_quadrant_svg(data: dict, accent_color="#1e3a5f") -> str:
+def _build_effort_impact_quadrant_svg(data: dict, accent_color="#141414") -> str:
     """Build an infinite-DPI inline SVG 2x2 Effort vs. Impact Prioritization Quadrant."""
     accent = _sanitize_hex_color(accent_color, default=BRAND["primary"])
     items = _collect_quadrant_items(data, max_items=10)
@@ -3677,7 +3677,7 @@ def _build_effort_impact_quadrant_svg(data: dict, accent_color="#1e3a5f") -> str
         f'    <line x1="{x0:.1f}" y1="{mid_y:.1f}" x2="{x0 + plot_w:.1f}" y2="{mid_y:.1f}" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4,3" />',
         f'    <text x="{x0 + 10:.1f}" y="{y0 + 16:.1f}" font-size="11" font-weight="bold" fill="#2d6a4f">Quick Wins</text>',
         f'    <text x="{x0 + 10:.1f}" y="{y0 + 28:.1f}" font-size="8.5" fill="#4a5568">High Impact / Low Effort</text>',
-        f'    <text x="{mid_x + 10:.1f}" y="{y0 + 16:.1f}" font-size="11" font-weight="bold" fill="#b8860b">Strategic Bets</text>',
+        f'    <text x="{mid_x + 10:.1f}" y="{y0 + 16:.1f}" font-size="11" font-weight="bold" fill="#8c7646">Strategic Bets</text>',
         f'    <text x="{mid_x + 10:.1f}" y="{y0 + 28:.1f}" font-size="8.5" fill="#4a5568">High Impact / High Effort</text>',
         f'    <text x="{x0 + 10:.1f}" y="{mid_y + 16:.1f}" font-size="11" font-weight="bold" fill="{accent}">Fill-Ins</text>',
         f'    <text x="{x0 + 10:.1f}" y="{mid_y + 28:.1f}" font-size="8.5" fill="#4a5568">Low Impact / Low Effort</text>',
@@ -3778,7 +3778,7 @@ def _build_weighted_score_table(categories, summary=None) -> str:
     return "\n".join(lines)
 
 
-def _build_severity_distribution_svg(data, accent_color="#1e3a5f") -> str:
+def _build_severity_distribution_svg(data, accent_color="#141414") -> str:
     """Build an inline SVG stacked horizontal severity distribution bar across all audit categories."""
     accent = _sanitize_hex_color(accent_color, default=BRAND["primary"])
     counts = _count_findings_by_severity(data)
@@ -3844,7 +3844,7 @@ def _build_severity_distribution_svg(data, accent_color="#1e3a5f") -> str:
     return "\n".join(parts)
 
 
-def _build_full_audit_categories(data, section_num=2, accent_color="#1e3a5f"):
+def _build_full_audit_categories(data, section_num=2, accent_color="#141414"):
     """Build category sections for audit-data.json style reports."""
     categories = _coerce_items(_as_dict(data).get("categories"))
     if not categories:
@@ -4015,7 +4015,7 @@ def _build_audit_action_plan(data, section_num=5):
 
 
 def _build_executive_summary(
-    domain, timestamp, data, report_type, accent_color="#1e3a5f", skip_validation: bool = False
+    domain, timestamp, data, report_type, accent_color="#141414", skip_validation: bool = False
 ):
     """Build the Executive Summary section with metric cards, SVG chart, issues, and wins."""
     data = _as_dict(data)
@@ -5016,7 +5016,7 @@ def _extract_section_items(raw, list_keys=("items", "rows", "keywords", "questio
     return {}, []
 
 
-def _build_keyword_mix_svg(items, accent_color="#1e3a5f") -> str:
+def _build_keyword_mix_svg(items, accent_color="#141414") -> str:
     """Build an inline SVG stacked-bar chart of Keyword Opportunity Priority and Search Intent Mix."""
     accent = _sanitize_hex_color(accent_color, default=BRAND["primary"])
     items = [it for it in _as_list(items) if isinstance(it, dict)]
@@ -5094,7 +5094,7 @@ def _build_keyword_mix_svg(items, accent_color="#1e3a5f") -> str:
     ]
     intent_all = [
         ("Informational", intent_counts["Informational"], accent),
-        ("Commercial", intent_counts["Commercial"], "#b8860b"),
+        ("Commercial", intent_counts["Commercial"], "#8c7646"),
         ("Transactional", intent_counts["Transactional"], "#2d6a4f"),
         ("Navigational", intent_counts["Navigational"], "#64748b"),
         ("Other", intent_counts["Other"], "#94a3b8"),
@@ -5149,7 +5149,7 @@ def _build_keyword_mix_svg(items, accent_color="#1e3a5f") -> str:
     return "\n".join(parts)
 
 
-def _build_paa_coverage_svg(items, accent_color="#1e3a5f") -> str:
+def _build_paa_coverage_svg(items, accent_color="#141414") -> str:
     """Build an inline SVG stacked bar showing On-Site Question Coverage for PAA queries."""
     accent = _sanitize_hex_color(accent_color, default=BRAND["primary"])
     items = [it for it in _as_list(items) if isinstance(it, dict)]
@@ -5231,7 +5231,7 @@ def _build_paa_coverage_svg(items, accent_color="#1e3a5f") -> str:
     return "\n".join(parts)
 
 
-def _build_keyword_opportunities_section(data, section_num, accent_color="#1e3a5f"):
+def _build_keyword_opportunities_section(data, section_num, accent_color="#141414"):
     """Build Keyword Opportunities section with data-source banner and table."""
     raw = _as_dict(data).get("keyword_opportunities")
     meta, items = _extract_section_items(raw)
@@ -5301,7 +5301,7 @@ def _build_keyword_opportunities_section(data, section_num, accent_color="#1e3a5
     return "\n".join(lines)
 
 
-def _build_paa_questions_section(data, section_num, accent_color="#1e3a5f"):
+def _build_paa_questions_section(data, section_num, accent_color="#141414"):
     """Build People Also Ask & Question Queries section."""
     raw = _as_dict(data).get("paa_and_questions")
     meta, items = _extract_section_items(raw)
@@ -5741,7 +5741,7 @@ def _source_matches_domain(src, norm_domain: str) -> bool:
     return host == target or host.endswith("." + target)
 
 
-def _build_ai_citation_gap_svg(vis: dict, domain: str = "", accent_color: str = "#1e3a5f") -> str:
+def _build_ai_citation_gap_svg(vis: dict, domain: str = "", accent_color: str = "#141414") -> str:
     """Build an inline SVG comparing brand/topic visibility against direct own-domain citations."""
     accent = _sanitize_hex_color(accent_color, default=BRAND["primary"])
     vis = _as_dict(vis)
@@ -5839,7 +5839,7 @@ def _build_ai_citation_gap_svg(vis: dict, domain: str = "", accent_color: str = 
 
 
 def _build_assistant_visibility_section(
-    vis: dict, section_num: int, sub_idx: int, domain: str = "", accent_color: str = "#1e3a5f"
+    vis: dict, section_num: int, sub_idx: int, domain: str = "", accent_color: str = "#141414"
 ) -> tuple:
     """Build the assistant visibility or WebSearch grounding subsection and return (html, title)."""
     vis = _as_dict(vis)
@@ -5935,7 +5935,7 @@ def _build_assistant_visibility_section(
     return "\n".join(lines), title
 
 
-def _build_ai_and_entity_section(data, section_num, domain="", accent_color="#1e3a5f"):
+def _build_ai_and_entity_section(data, section_num, domain="", accent_color="#141414"):
     """Build AI Search & Agentic Readiness, Live Assistant Visibility Snapshot, and Off-Site Entity sections."""
     data = _as_dict(data)
     ai = _as_dict(data.get("ai_readiness"))
@@ -6523,7 +6523,7 @@ def _build_recheck_schedule_section(data, section_num):
 
 
 def _build_audit_methodology_section(
-    domain, timestamp, data, section_num, gsc_warning="", prepared_by="Claude SEO"
+    domain, timestamp, data, section_num, gsc_warning="", prepared_by="Savoir SEO"
 ):
     """Build Scope, Sources & Data Limitations section for full audits."""
     data = _as_dict(data)
@@ -6610,7 +6610,7 @@ def _build_audit_methodology_section(
     if gsc_warning:
         lines.append(f'  <p class="data-freshness"><strong>GSC data warning:</strong> {escape(gsc_warning)}</p>')
 
-    author = str(prepared_by).strip() if prepared_by and str(prepared_by).strip() else "Claude SEO"
+    author = str(prepared_by).strip() if prepared_by and str(prepared_by).strip() else "Savoir SEO"
     lines.append(
         f'  <p style="color: #6b7280; font-size: 9pt; margin-top: 5mm;">'
         f'Report generated by {escape(author)} for {escape(str(domain))}, {escape(str(timestamp))}.</p>'
@@ -6620,10 +6620,10 @@ def _build_audit_methodology_section(
 
 
 def _build_methodology_footer(
-    domain, timestamp, gsc_warning="", section_num=None, prepared_by="Claude SEO"
+    domain, timestamp, gsc_warning="", section_num=None, prepared_by="Savoir SEO"
 ):
     """Build the Data Sources & Methodology footer section."""
-    author = str(prepared_by).strip() if prepared_by and str(prepared_by).strip() else "Claude SEO"
+    author = str(prepared_by).strip() if prepared_by and str(prepared_by).strip() else "Savoir SEO"
     warning_html = ""
     if gsc_warning:
         warning_html = (
@@ -7098,9 +7098,9 @@ def generate_report(
         generated_at: Optional fixed datetime for deterministic timestamps.
         skip_validation: Bypass validate_audit_data gate when True.
         strict_validation: Treat validation warnings as failures when True.
-        prepared_by: Optional agency/author branding (default: 'Claude SEO').
+        prepared_by: Optional agency/author branding (default: 'Savoir SEO').
         client_name: Optional client name displayed on the executive cover.
-        accent_color: Optional #RRGGBB hex accent color (default: '#1e3a5f').
+        accent_color: Optional #RRGGBB hex accent color (default: '#141414').
 
     Returns:
         Dictionary with output paths.
@@ -7117,7 +7117,7 @@ def generate_report(
     resolved_prepared_by = (
         str(raw_prepared_by).strip()
         if raw_prepared_by and str(raw_prepared_by).strip()
-        else "Claude SEO"
+        else "Savoir SEO"
     )
     raw_client_name = (
         client_name
@@ -7705,7 +7705,7 @@ def generate_report(
     content_hash = hashlib.sha256(
         json.dumps(data, sort_keys=True, default=str).encode("utf-8", "replace")
     ).hexdigest()[:10]
-    storage_key = f"claude-seo:{_slugify(domain)}:{_slugify(audit_date)}:{content_hash}"
+    storage_key = f"savoir-seo:{_slugify(domain)}:{_slugify(audit_date)}:{content_hash}"
     toolbar_html = _build_workbench_toolbar(domain, _as_list(data.get("categories")), storage_key=storage_key)
     script_html = _build_workbench_script()
 
@@ -8866,7 +8866,7 @@ def main():
     parser.add_argument(
         "--prepared-by",
         default=None,
-        help="Agency or author name displayed on the cover and footer (default: Claude SEO)",
+        help="Agency or author name displayed on the cover and footer (default: Savoir SEO)",
     )
     parser.add_argument(
         "--client-name",
@@ -8876,7 +8876,7 @@ def main():
     parser.add_argument(
         "--accent-color",
         default=None,
-        help="Optional #RRGGBB hex brand accent color (default: #1e3a5f)",
+        help="Optional #RRGGBB hex brand accent color (default: #141414)",
     )
 
     args = parser.parse_args()

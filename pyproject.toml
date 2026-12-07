@@ -1,11 +1,12 @@
 [project]
-name = "claude-seo"
-version = "2.7.1"
-description = "Comprehensive SEO analysis skill for Claude Code"
+name = "savoir-seo"
+version = "1.0.0"
+description = "Savoir SEO: SEO audit and fix platform (CLI/plugin and dashboard)"
 requires-python = ">=3.11"
 license = "MIT"
 readme = "README.md"
 authors = [
+  {name = "Savoir Privé Properties"},
   {name = "Daniel Agrici"}
 ]
 keywords = ["seo", "claude-code", "ai-tools", "schema-markup", "e-e-a-t", "geo"]
@@ -34,8 +35,8 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/AgriciDaniel/claude-seo"
-Repository = "https://github.com/AgriciDaniel/claude-seo"
+Homepage = "https://www.savoirproperties.com/"
+Upstream = "https://github.com/AgriciDaniel/claude-seo"
 
 [tool.ruff]
 target-version = "py311"

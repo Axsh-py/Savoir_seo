@@ -41,7 +41,7 @@ Common Crawl *does* support as low-confidence findings, and note "limited to
 domain-level metrics" in the report. The same applies to any finding written with
 `source: not-assessed`.
 
-This is enforced, not advisory: `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run validate_backlink_report.py` fails
+This is enforced, not advisory: `"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run validate_backlink_report.py` fails
 a report (`status: FAIL`) that carries a number in either case. See the
 `seo-backlinks` skill's "MUST NOT: score what you did not measure" section.
 
@@ -53,7 +53,7 @@ a report (`status: FAIL`) that carries a number in either case. See the
 - **Signup:** https://moz.com/products/api (credit card required, not charged)
 - **Data:** Domain Authority (0-100), Page Authority, Spam Score (1-17%), link counts,
   referring domains, anchor text distribution
-- **Command:** `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run moz_api.py`
+- **Command:** `"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run moz_api.py`
 - **Commands:** `metrics`, `domains`, `anchors`, `pages`
 - **Blind spots:** No link velocity, no toxic link patterns beyond Spam Score,
   3-day update lag, smaller index than Ahrefs/Semrush
@@ -66,7 +66,7 @@ a report (`status: FAIL`) that carries a number in either case. See the
   are accessible to the same API account
 - **Data:** Inbound-link source URL, target URL, anchor text, sampled link
   counts, and referring-domain comparison totals
-- **Command:** `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run bing_webmaster.py`
+- **Command:** `"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run bing_webmaster.py`
 - **Commands:** `links`, `counts`, `compare` (comparison requires both
   properties to be registered to the same API account)
 - **Blind spots:** Only Bing-indexed pages (~15% of web), verified sites only,
@@ -77,15 +77,15 @@ a report (`status: FAIL`) that carries a number in either case. See the
 - **Releases:** Each id names the three crawl months it covers (e.g., cc-main-2026-jul-aug-sep). The script reads Common Crawl's `graphinfo.json` and uses the newest release listed, falling back to a built-in list if that cannot be read
 - **No auth needed:** Public data, free to download
 - **Data:** Domain-level in-degree, PageRank, harmonic centrality, referring domains
-- **Command:** `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run commoncrawl_graph.py`
-- **Cache:** `~/.cache/claude-seo/commoncrawl/` (90-day TTL)
+- **Command:** `"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run commoncrawl_graph.py`
+- **Cache:** `~/.cache/savoir-seo/commoncrawl/` (90-day TTL)
 - **Blind spots:** No anchor text, no page-level data, freshness limited to the release's crawl months,
   domain-level only (e.g., "nytimes.com links to example.com" but not which page)
 
 ### Verification Crawler (Always Available)
 - **No auth needed:** Uses existing fetch_page.py + parse_html.py
 - **Data:** Binary verification (link exists/lost/moved), anchor text, rel attributes
-- **Command:** `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run verify_backlinks.py`
+- **Command:** `"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run verify_backlinks.py`
 - **Input:** JSON file with `[{"source_url": "..."}]` entries
 - **Polite crawling:** 1-second delay between requests to same domain
 - **Best for:** Checking if known backlinks still exist, monitoring link health

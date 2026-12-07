@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""SE Ranking API credential management for Claude SEO.
+"""SE Ranking API credential management for Savoir SEO.
 
 Checks SERANKING_API_KEY in the environment first, then
-~/.config/claude-seo/seranking.json (or $CLAUDE_SEO_PROFILE_DIR/seranking.json).
+~/.config/savoir-seo/seranking.json (or $SAVOIR_SEO_PROFILE_DIR/seranking.json).
 Never prints or echoes the API key in any output.
 
 Usage:
@@ -27,26 +27,26 @@ _WINDOWS_SID_RE = re.compile(r"S-\d-\d+(?:-\d+)+")
 
 
 def get_config_path() -> Path:
-    """Return the path to seranking.json (respecting CLAUDE_SEO_PROFILE_DIR)."""
-    raw = os.environ.get("CLAUDE_SEO_PROFILE_DIR", "").strip()
+    """Return the path to seranking.json (respecting SAVOIR_SEO_PROFILE_DIR)."""
+    raw = os.environ.get("SAVOIR_SEO_PROFILE_DIR", "").strip()
     if not raw:
-        return Path.home() / ".config" / "claude-seo" / CONFIG_FILENAME
+        return Path.home() / ".config" / "savoir-seo" / CONFIG_FILENAME
     if raw.startswith("~") and raw[1:2] not in ("", "/", "\\"):
-        raise ValueError(f"CLAUDE_SEO_PROFILE_DIR must be an absolute path or start with ~/, got {raw!r}")
+        raise ValueError(f"SAVOIR_SEO_PROFILE_DIR must be an absolute path or start with ~/, got {raw!r}")
     expanded = Path(raw).expanduser()
     if not expanded.is_absolute():
-        raise ValueError(f"CLAUDE_SEO_PROFILE_DIR must be an absolute path or start with ~/, got {raw!r}")
+        raise ValueError(f"SAVOIR_SEO_PROFILE_DIR must be an absolute path or start with ~/, got {raw!r}")
     candidate = expanded.resolve()
     home = Path.home().resolve()
     if candidate == Path(candidate.anchor).resolve() or candidate == home:
-        raise ValueError(f"CLAUDE_SEO_PROFILE_DIR must name a dedicated directory, not {raw!r}")
+        raise ValueError(f"SAVOIR_SEO_PROFILE_DIR must name a dedicated directory, not {raw!r}")
     return candidate / CONFIG_FILENAME
 
 
 def _get_windows_current_user_sid() -> Optional[str]:
     if os.name != "nt":
         return None
-    env_sid = os.environ.get("CLAUDE_SEO_WIN_SID", "").strip()
+    env_sid = os.environ.get("SAVOIR_SEO_WIN_SID", "").strip()
     if env_sid and _WINDOWS_SID_RE.fullmatch(env_sid):
         return env_sid
     try:
@@ -193,7 +193,7 @@ def get_status(config_path: Optional[Path] = None) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="SE Ranking API credential status for Claude SEO"
+        description="SE Ranking API credential status for Savoir SEO"
     )
     parser.add_argument(
         "--status",

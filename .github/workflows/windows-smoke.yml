@@ -7,7 +7,7 @@ on:
       - ".github/workflows/windows-smoke.yml"
       - "install.ps1"
       - "uninstall.ps1"
-      - "scripts/claude-seo"
+      - "scripts/savoir-seo"
       - "requirements.txt"
       - "scripts/runtime.py"
       - "scripts/seo_updates.py"
@@ -103,18 +103,18 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Pin the installer to setup-python through CLAUDE_SEO_PYTHON
+      - name: Pin the installer to setup-python through SAVOIR_SEO_PYTHON
         shell: pwsh
         env:
           PYTHON_PATH: ${{ steps.py.outputs.python-path }}
         run: |
-          "CLAUDE_SEO_PYTHON=$env:PYTHON_PATH" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "SAVOIR_SEO_PYTHON=$env:PYTHON_PATH" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Prepare isolated user profile
         shell: pwsh
         run: |
-          $profileRoot = Join-Path $env:RUNNER_TEMP "claude-seo-smoke-profile"
-          $tempRoot = Join-Path $env:RUNNER_TEMP "claude-seo-smoke-temp"
+          $profileRoot = Join-Path $env:RUNNER_TEMP "savoir-seo-smoke-profile"
+          $tempRoot = Join-Path $env:RUNNER_TEMP "savoir-seo-smoke-temp"
           Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $profileRoot, $tempRoot
           New-Item -ItemType Directory -Force -Path $profileRoot, $tempRoot | Out-Null
           "USERPROFILE=$profileRoot" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
@@ -125,7 +125,7 @@ jobs:
       - name: Install released manual package
         shell: pwsh
         env:
-          CLAUDE_SEO_TAG: ${{ needs.validate-ref.outputs.ref }}
+          SAVOIR_SEO_TAG: ${{ needs.validate-ref.outputs.ref }}
         run: |
           $ErrorActionPreference = "Stop"
           ./install.ps1
@@ -157,9 +157,9 @@ jobs:
           $version = (($cfg | Where-Object { $_ -match '^version\s*=' }) -split '=', 2)[1].Trim()
           if ($version -notmatch '^3\.(1[1-4])\.') { throw "Installer chose unsupported Python $version" }
           # pyvenv.cfg records the realpath, so compare against the override's realpath.
-          $override = if ($env:CLAUDE_SEO_PYTHON) { & $env:CLAUDE_SEO_PYTHON -c "import os, sys; print(os.path.realpath(sys.executable))" }
+          $override = if ($env:SAVOIR_SEO_PYTHON) { & $env:SAVOIR_SEO_PYTHON -c "import os, sys; print(os.path.realpath(sys.executable))" }
           if ($override -and ($python -ne $override.Trim())) {
-            throw "Installer ignored CLAUDE_SEO_PYTHON ($python)"
+            throw "Installer ignored SAVOIR_SEO_PYTHON ($python)"
           }
           Write-Host "Installer chose Python $version at $python"
           $doctor = & $python $runtime doctor --json
@@ -170,11 +170,11 @@ jobs:
           $parsedUpdates = $updates | ConvertFrom-Json
           if ($parsedUpdates.count -ne 1) { throw "Expected one Google update" }
 
-      - name: Verify scripts/claude-seo launcher in Git Bash
+      - name: Verify scripts/savoir-seo launcher in Git Bash
         shell: bash
         run: |
           set -euo pipefail
-          "${USERPROFILE}/.claude/skills/seo/scripts/claude-seo" doctor --json >/dev/null
+          "${USERPROFILE}/.claude/skills/seo/scripts/savoir-seo" doctor --json >/dev/null
 
       - name: Uninstall manual package
         shell: pwsh
@@ -185,7 +185,7 @@ jobs:
           $expectedSkillDirs = @(Get-ChildItem -Path $skills -Directory -Filter "seo" -ErrorAction SilentlyContinue).Count + @(Get-ChildItem -Path $skills -Directory -Filter "seo-*" -ErrorAction SilentlyContinue).Count
           $expectedAgentFiles = @(Get-ChildItem -Path $agents -File -Filter "seo-*.md" -ErrorAction SilentlyContinue).Count
           $uninstallOutput = & ./uninstall.ps1 6>&1 | Out-String
-          $expectedSummary = "claude-seo uninstalled ($expectedSkillDirs skill dirs, $expectedAgentFiles agent files)"
+          $expectedSummary = "savoir-seo uninstalled ($expectedSkillDirs skill dirs, $expectedAgentFiles agent files)"
           if ($uninstallOutput -notmatch [regex]::Escape($expectedSummary)) {
             throw "Uninstaller summary did not report all removed entries. Output: $uninstallOutput"
           }
@@ -202,7 +202,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path (Join-Path $skills "seo-local"), (Join-Path $skills "seo-maps") | Out-Null
           New-Item -ItemType File -Force -Path (Join-Path $agents "seo-local.md"), (Join-Path $agents "seo-maps.md") | Out-Null
           $partialOutput = & ./uninstall.ps1 6>&1 | Out-String
-          $partialSummary = "claude-seo uninstalled (2 skill dirs, 2 agent files)"
+          $partialSummary = "savoir-seo uninstalled (2 skill dirs, 2 agent files)"
           if ($partialOutput -notmatch [regex]::Escape($partialSummary)) {
             throw "Partial-install summary was incorrect. Output: $partialOutput"
           }
@@ -219,8 +219,8 @@ jobs:
         shell: pwsh
         run: |
           $paths = @(
-            (Join-Path $env:RUNNER_TEMP "claude-seo-smoke-profile"),
-            (Join-Path $env:RUNNER_TEMP "claude-seo-smoke-temp")
+            (Join-Path $env:RUNNER_TEMP "savoir-seo-smoke-profile"),
+            (Join-Path $env:RUNNER_TEMP "savoir-seo-smoke-temp")
           )
           Remove-Item -Recurse -Force -ErrorAction SilentlyContinue -Path $paths
 
@@ -258,7 +258,7 @@ jobs:
           Write-Host "All extension PowerShell scripts parse."
 
       - name: Set up Python 3.11
-        # No CLAUDE_SEO_PYTHON here: the image's 'py -3' may be newer than the
+        # No SAVOIR_SEO_PYTHON here: the image's 'py -3' may be newer than the
         # supported range, and the installer must fall back on its own.
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -280,8 +280,8 @@ jobs:
       - name: Prepare isolated user profile
         shell: powershell
         run: |
-          $profileRoot = Join-Path $env:RUNNER_TEMP "claude-seo-smoke-profile"
-          $tempRoot = Join-Path $env:RUNNER_TEMP "claude-seo-smoke-temp"
+          $profileRoot = Join-Path $env:RUNNER_TEMP "savoir-seo-smoke-profile"
+          $tempRoot = Join-Path $env:RUNNER_TEMP "savoir-seo-smoke-temp"
           Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $profileRoot, $tempRoot
           New-Item -ItemType Directory -Force -Path $profileRoot, $tempRoot | Out-Null
           "USERPROFILE=$profileRoot" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
@@ -292,7 +292,7 @@ jobs:
       - name: Install released manual package
         shell: powershell
         env:
-          CLAUDE_SEO_TAG: ${{ needs.validate-ref.outputs.ref }}
+          SAVOIR_SEO_TAG: ${{ needs.validate-ref.outputs.ref }}
         run: |
           $ErrorActionPreference = "Stop"
           ./install.ps1
@@ -324,9 +324,9 @@ jobs:
           $version = (($cfg | Where-Object { $_ -match '^version\s*=' }) -split '=', 2)[1].Trim()
           if ($version -notmatch '^3\.(1[1-4])\.') { throw "Installer chose unsupported Python $version" }
           # pyvenv.cfg records the realpath, so compare against the override's realpath.
-          $override = if ($env:CLAUDE_SEO_PYTHON) { & $env:CLAUDE_SEO_PYTHON -c "import os, sys; print(os.path.realpath(sys.executable))" }
+          $override = if ($env:SAVOIR_SEO_PYTHON) { & $env:SAVOIR_SEO_PYTHON -c "import os, sys; print(os.path.realpath(sys.executable))" }
           if ($override -and ($python -ne $override.Trim())) {
-            throw "Installer ignored CLAUDE_SEO_PYTHON ($python)"
+            throw "Installer ignored SAVOIR_SEO_PYTHON ($python)"
           }
           Write-Host "Installer chose Python $version at $python"
           $doctor = & $python $runtime doctor --json
@@ -337,11 +337,11 @@ jobs:
           $parsedUpdates = $updates | ConvertFrom-Json
           if ($parsedUpdates.count -ne 1) { throw "Expected one Google update" }
 
-      - name: Verify scripts/claude-seo launcher in Git Bash
+      - name: Verify scripts/savoir-seo launcher in Git Bash
         shell: bash
         run: |
           set -euo pipefail
-          "${USERPROFILE}/.claude/skills/seo/scripts/claude-seo" doctor --json >/dev/null
+          "${USERPROFILE}/.claude/skills/seo/scripts/savoir-seo" doctor --json >/dev/null
 
       - name: Uninstall manual package
         shell: powershell
@@ -352,7 +352,7 @@ jobs:
           $expectedSkillDirs = @(Get-ChildItem -Path $skills -Directory -Filter "seo" -ErrorAction SilentlyContinue).Count + @(Get-ChildItem -Path $skills -Directory -Filter "seo-*" -ErrorAction SilentlyContinue).Count
           $expectedAgentFiles = @(Get-ChildItem -Path $agents -File -Filter "seo-*.md" -ErrorAction SilentlyContinue).Count
           $uninstallOutput = & ./uninstall.ps1 6>&1 | Out-String
-          $expectedSummary = "claude-seo uninstalled ($expectedSkillDirs skill dirs, $expectedAgentFiles agent files)"
+          $expectedSummary = "savoir-seo uninstalled ($expectedSkillDirs skill dirs, $expectedAgentFiles agent files)"
           if ($uninstallOutput -notmatch [regex]::Escape($expectedSummary)) {
             throw "Uninstaller summary did not report all removed entries. Output: $uninstallOutput"
           }
@@ -369,7 +369,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path (Join-Path $skills "seo-local"), (Join-Path $skills "seo-maps") | Out-Null
           New-Item -ItemType File -Force -Path (Join-Path $agents "seo-local.md"), (Join-Path $agents "seo-maps.md") | Out-Null
           $partialOutput = & ./uninstall.ps1 6>&1 | Out-String
-          $partialSummary = "claude-seo uninstalled (2 skill dirs, 2 agent files)"
+          $partialSummary = "savoir-seo uninstalled (2 skill dirs, 2 agent files)"
           if ($partialOutput -notmatch [regex]::Escape($partialSummary)) {
             throw "Partial-install summary was incorrect. Output: $partialOutput"
           }
@@ -386,7 +386,7 @@ jobs:
         shell: powershell
         run: |
           $paths = @(
-            (Join-Path $env:RUNNER_TEMP "claude-seo-smoke-profile"),
-            (Join-Path $env:RUNNER_TEMP "claude-seo-smoke-temp")
+            (Join-Path $env:RUNNER_TEMP "savoir-seo-smoke-profile"),
+            (Join-Path $env:RUNNER_TEMP "savoir-seo-smoke-temp")
           )
           Remove-Item -Recurse -Force -ErrorAction SilentlyContinue -Path $paths

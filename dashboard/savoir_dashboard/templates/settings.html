@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}Settings · {{ project.name }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/">Websites</a> / <a href="/projects/{{ project.id }}">{{ project.name }}</a> / Settings</div>
+<h1>Settings</h1>
+{% if saved %}<div class="alert ok">Saved ({{ saved }}).</div>{% endif %}
+<p class="sub">Secrets are encrypted at rest, never shown again after saving, and never sent to the browser, reports or logs. Leave a secret field empty to keep the stored value.</p>
+
+<h2>Website</h2>
+<div class="card">
+<form method="post" action="/projects/{{ project.id }}/settings/project">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="row">
+    <div><label for="pname">Name</label><input id="pname" type="text" name="name" value="{{ project.name }}" maxlength="120"></div>
+    <div><label for="purl">Website URL</label><input id="purl" type="url" name="base_url" value="{{ project.base_url }}"></div>
+  </div>
+  {% if user.is_admin %}
+  <label for="lt">Local test target (administrators only; must be in SAVOIR_SEO_ALLOW_LOCAL_TARGETS: {{ allowed_local|join(", ") if allowed_local else "none allowed" }})</label>
+  <input id="lt" type="text" name="local_target" value="{{ project.local_target or '' }}" placeholder="127.0.0.1:4810">
+  {% endif %}
+  <p><button type="submit">Save website</button></p>
+</form>
+</div>
+
+<h2>Source connection (Audit + Fix)</h2>
+<div class="card">
+<form method="post" action="/projects/{{ project.id }}/settings/connection">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label for="kind">Connection type</label>
+  <select id="kind" name="kind">
+    {% for k, label in [("none", "None (Audit Only)"), ("git", "Git repository (GitHub, GitLab, Bitbucket, any HTTPS or local git)"), ("wordpress", "WordPress (diagnosis only in this release)"), ("shopify", "Shopify (diagnosis only in this release)")] %}
+    <option value="{{ k }}"{% if connection.kind == k %} selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  <div class="row">
+    <div><label for="repo">Repository URL</label><input id="repo" type="text" name="repo" value="{{ connection.config.repo|default('') }}" placeholder="https://github.com/org/site.git"></div>
+    <div class="shrink"><label for="bb">Base branch</label><input id="bb" type="text" name="base_branch" value="{{ connection.config.base_branch|default('main') }}"></div>
+  </div>
+  <div class="row">
+    <div><label for="ic">Install command</label><input id="ic" type="text" name="install_command" value="{{ connection.config.install_command|default('npm ci') }}"></div>
+    <div><label for="bc">Build command</label><input id="bc" type="text" name="build_command" value="{{ connection.config.build_command|default('npm run build') }}"></div>
+    <div><label for="od">Static output directory</label><input id="od" type="text" name="output_dir" value="{{ connection.config.output_dir|default('build/client') }}"></div>
+  </div>
+  <label for="cms">CMS admin URL (WordPress / Shopify)</label><input id="cms" type="url" name="cms_url" value="{{ connection.config.cms_url|default('') }}">
+  <label for="tok">Access token (repository read + push to branches) {% if connection.has_secret %}<span class="pill st-succeeded">stored</span>{% endif %}</label>
+  <input id="tok" type="password" name="git_token" autocomplete="new-password" placeholder="{{ 'Leave empty to keep the stored token' if connection.has_secret else 'Optional for public or local repositories' }}">
+  <p class="small muted">Use a fine-grained token limited to this repository. Savoir SEO pushes only <span class="src">savoir-seo/fix-*</span> branches and only after an owner authorizes it.</p>
+  <p><button type="submit">Save connection</button></p>
+</form>
+</div>
+
+<h2>Integrations</h2>
+{% for key, i in integrations.items() %}
+<div class="card">
+<form method="post" action="/projects/{{ project.id }}/settings/integration/{{ key }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <h3 class="flush">{{ i.label }} {% if i.paid %}<span class="pill st-needs_review">paid API</span>{% endif %}
+    {% if i.enabled and not i.missing %}<span class="pill st-succeeded">configured</span>{% elif i.configured_fields %}<span class="pill st-needs_review">partly configured</span>{% endif %}</h3>
+  <label class="inline"><input type="checkbox" name="enabled"{% if i.enabled %} checked{% endif %}> Enabled for this website</label>
+  {% if i.paid %}<label class="inline"><input type="checkbox" name="paid_opt_in"{% if i.paid_opt_in %} checked{% endif %}> I accept that audits will make paid API calls</label>{% endif %}
+  <div class="row">
+  {% for f in i.config_fields %}<div><label for="{{ key }}-{{ f }}">{{ f|replace("_", " ") }}</label><input id="{{ key }}-{{ f }}" type="text" name="{{ f }}" value="{{ i.config.get(f, '') }}"></div>{% endfor %}
+  {% for f in i.secret_fields %}<div><label for="{{ key }}-{{ f }}">{{ f|replace("_", " ") }} {% if f in i.configured_fields %}<span class="pill st-succeeded">stored</span>{% endif %}</label>
+    {% if f.endswith("_json") %}<textarea id="{{ key }}-{{ f }}" name="{{ f }}" rows="3" placeholder="Paste JSON; leave empty to keep"></textarea>{% else %}<input id="{{ key }}-{{ f }}" type="password" name="{{ f }}" autocomplete="new-password" placeholder="Leave empty to keep">{% endif %}</div>{% endfor %}
+  </div>
+  <label class="inline small"><input type="checkbox" name="clear"> Remove stored secrets</label>
+  <p><button type="submit" class="secondary">Save {{ i.label }}</button></p>
+</form>
+</div>
+{% endfor %}
+
+<h2>Members</h2>
+<table><tr><th>User</th><th>Role</th></tr>
+{% for m in members %}<tr><td>{{ m.name or m.email }} <span class="small muted">{{ m.email }}</span></td><td>{{ m.role }}</td></tr>{% endfor %}
+</table>
+{% if users %}
+<div class="card">
+<form method="post" action="/projects/{{ project.id }}/settings/members">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="row">
+    <div><label for="mu">User</label><select id="mu" name="user_id">{% for u in users %}<option value="{{ u.id }}">{{ u.email }}</option>{% endfor %}</select></div>
+    <div><label for="mr">Role</label><select id="mr" name="role"><option value="viewer">viewer (read)</option><option value="editor">editor (audit + fix)</option><option value="owner">owner (settings, push)</option><option value="remove">remove access</option></select></div>
+    <div class="shrink"><button type="submit">Update member</button></div>
+  </div>
+</form>
+</div>
+{% else %}<p class="small muted">Administrators can add existing users to this website.</p>{% endif %}
+{% endblock %}

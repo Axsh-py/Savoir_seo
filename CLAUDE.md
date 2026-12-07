@@ -1,8 +1,8 @@
-# Claude SEO: Universal SEO Analysis Skill
+# Savoir SEO: Universal SEO Analysis Skill
 
 ## Project Overview
 
-This repository contains **Claude SEO**, a Tier 4 Claude Code skill for comprehensive
+This repository contains **Savoir SEO**, a Tier 4 Claude Code skill for comprehensive
 SEO analysis across all industries. It follows the Agent Skills open standard and the
 3-layer architecture (directive, orchestration, execution). 29 sub-skills (22 core +
 1 orchestrator + 1 framework integration + 5 extension mirrors), 20 sub-agents (16 core +
@@ -17,12 +17,12 @@ available as optional analytics extensions (GA4 alternative or complement).
 ## Architecture
 
 ```
-claude-seo/
+savoir-seo/
   CLAUDE.md                          # Project instructions (this file)
   CONTRIBUTORS.md                    # Community credits (Pro Hub Challenge)
   AGENTS.md                          # Multi-platform agent instructions (Cursor, Antigravity)
   .claude-plugin/
-    plugin.json                    # Plugin manifest (v2.7.1)
+    plugin.json                    # Plugin manifest (v1.0.0; upstream claude-seo 2.7.1)
     marketplace.json               # Marketplace catalog for distribution
   skills/                            # 29 sub-skills (auto-discovered)
     seo/                           # Main orchestrator skill
@@ -97,7 +97,7 @@ claude-seo/
   scripts/                         # 70 Python execution scripts
     google_auth.py               # Credential management (OAuth, SA, API key, 4-tier detection)
     google_properties.py         # Picks the GSC/GA4 property for the audited domain, fails closed on a mismatch
-    profile_paths.py             # Credential directory (CLAUDE_SEO_PROFILE_DIR, default ~/.config/claude-seo)
+    profile_paths.py             # Credential directory (SAVOIR_SEO_PROFILE_DIR, default ~/.config/savoir-seo)
     backlinks_auth.py            # Backlink API credential management (Moz, Bing)
     moz_api.py                   # Moz Link Explorer API (DA/PA, spam, domains, anchors)
     bing_webmaster.py            # Bing Webmaster Tools API (registered-site links/comparison)
@@ -164,7 +164,7 @@ claude-seo/
     sitemap_discovery.py         # Sitemap discovery (robots.txt, common paths)
     shopify_env.py               # .shopify-env reader and Crawler Access precheck
     shopify_crawl.py             # Signed sitemap-driven Shopify storefront crawl
-    runtime.py                   # Managed runtime behind the claude-seo launcher
+    runtime.py                   # Managed runtime behind the savoir-seo launcher
   schema/                          # Schema.org JSON-LD templates
   extensions/                      # 11 optional add-ons (5 MCP, 6 non-MCP)
     dataforseo/                  # DataForSEO MCP install scripts
@@ -228,7 +228,7 @@ claude-seo/
 - Scripts must have docstrings, CLI interface, and JSON output
 - Follow kebab-case naming for all skill directories
 - Agents invoked via Agent tool, never via Bash
-- Bundled tools run through `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run`; plugin state uses `CLAUDE_PLUGIN_DATA`
+- Bundled tools run through `"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run`; plugin state uses `CLAUDE_PLUGIN_DATA`
 - Manual Python dependencies install into `~/.claude/skills/seo/.venv/`
 - Test with `python3 -m pytest tests/` after changes (if applicable)
 
@@ -238,7 +238,7 @@ claude-seo/
 - **URL validation**: All scripts that connect to user-supplied URLs must use `scripts/url_safety.py` (`validate_url_strict()` plus the pinned safe request helpers). This blocks private IPs, loopback, metadata endpoints, redirect rebinding, and DNS rebinding.
 - **OAuth tokens**: Never store `client_secret` in the token file. Read it from the client_secret.json file at runtime.
 - **No hardcoded paths**: Use `os.path.dirname(os.path.abspath(__file__))` for relative paths, never a user-specific absolute path
-- **Config location**: `~/.config/claude-seo/google-api.json` and `~/.config/claude-seo/backlinks-api.json`; `CLAUDE_SEO_PROFILE_DIR` moves them, with `oauth-token.json` and `matomo.json`, into a per-project directory (user-space, not in repo)
+- **Config location**: `~/.config/savoir-seo/google-api.json` and `~/.config/savoir-seo/backlinks-api.json`; `SAVOIR_SEO_PROFILE_DIR` moves them, with `oauth-token.json` and `matomo.json`, into a per-project directory (user-space, not in repo)
 
 ## Report Generation Rules
 
@@ -247,8 +247,8 @@ claude-seo/
 - **Formats**: A4 PDF via WeasyPrint (`--format pdf`), self-contained Interactive HTML Workbench (`--format html`, with one-click Copy buttons, severity filters, and interactive checklist tracking), and full-audit multi-sheet XLSX workbook (`--format xlsx`, or `--format both` / `--format all`) + matplotlib charts at 200 DPI
 - **Visual deliverables**: Embed desktop/mobile above-the-fold screenshots from `{domain}-audit/screenshots/` when available, plus the 2x2 Effort-vs-Impact SVG quadrant in PDF and HTML outputs
 - **Validation gate**: Run `scripts/validate_audit_data.py` on full-audit `audit-data.json` envelopes to enforce weighted score math, strict null precision on unmeasured keyword fields, and fix-kit placeholder checks (`google_report.py` runs this gate automatically)
-- **Style**: Clean white title page with navy (#1e3a5f) accent, Times New Roman body font
-- **Color palette**: Navy #1e3a5f (headers), dark gold #b8860b (accents), forest green #2d6a4f (pass), warm amber #d4740e (warnings), deep red #c53030 (fail), warm cream #faf9f7 (backgrounds)
+- **Style**: Clean white title page with near-black (#141414) accent, Times New Roman body font
+- **Color palette**: Near-black #141414 (headers), muted gold #8c7646 (accents), forest green #2d6a4f (pass), warm amber #d4740e (warnings), deep red #c53030 (fail), ivory #f7f3ea (backgrounds)
 - **Structure**: Title page → TOC with scores → Executive Summary → Data sections → Recommendations → Methodology
 - **Charts**: 85% width, max-height 120mm, figure captions on every chart, saved to `charts/` at 200 DPI
 - **No `page-break-inside: avoid`** on any element (causes white gaps in WeasyPrint)
@@ -256,13 +256,6 @@ claude-seo/
 - **Before presenting any PDF to the user**: verify the review passes (`"status": "PASS"`)
 - **Cross-skill enforcement**: After completing ANY analysis command (audit, page, technical, content, schema, geo, local, maps), offer: "Generate a PDF or Interactive HTML report? Use `/seo google report`"
 - **Google logo** appears on title page only when Google API data is included ("Powered by Google APIs"); non-Google full audits render clean standalone branding
-
-## Ecosystem
-
-Part of the Claude Code skill family:
-- [Claude Banana](https://github.com/AgriciDaniel/banana-claude) -- standalone image gen (bundled as extension here)
-- [Claude Blog](https://github.com/AgriciDaniel/claude-blog) -- companion blog engine, consumes SEO findings
-- [AI Marketing Claude](https://github.com/zubair-trabzada/ai-marketing-claude) -- community marketing suite (copy, emails, ads, funnels, CRO)
 
 ## Key Principles
 
@@ -273,39 +266,28 @@ Part of the Claude Code skill family:
 
 ## Repository Topology
 
-This project has one live repository:
+Savoir SEO is a fork of the MIT-licensed claude-seo project (upstream v2.7.1,
+commit b209a0976b2bf5b1363c537c2505a53c2680316f; see `release.json` and `NOTICE.md`).
 
-| Remote | URL | Visibility | Role |
-|---|---|---|---|
-| `origin` | `https://github.com/AgriciDaniel/claude-seo` | **Public** | Development and published distribution. Users discover, clone, and install from here. `main` only reflects released history. |
+| Remote | URL | Role |
+|---|---|---|
+| `origin` | The Savoir release repository (`repo_url` in `release.json`, or `SAVOIR_SEO_REPO`) | Savoir development and releases |
+| `upstream` | `https://github.com/AgriciDaniel/claude-seo` | Read-only source for upstream syncs |
 
-The former private mirror `AI-Marketing-Hub/claude-seo` (remote name `aimh`) is
-archived and read-only. Nothing is pushed or tagged there any more.
-`docs/WORKFLOW-public-private.md` is kept as a historical record of the old
-two-remote flow.
+### Upstream sync
 
-### Workflow
-
-- Work on a feature or fix branch cut from `origin/main` and open a pull
-  request. CI, Dependabot and code scanning run on the public repository.
-- A release is the reviewed pull request merged to `main`, then a signed
-  annotated tag on the merge commit, then the GitHub Release. Push the tag
-  right after the merge: the installers on `main` pin the release tag.
+1. `git fetch upstream` and merge the new upstream tag into a branch.
+2. Run `python tools/savoir_rebrand.py --apply`, then `--check` (must report no stale branding).
+3. Run the full test suite and `python -m pytest tests/test_savoir_branding.py dashboard/tests`.
 
 ### Safety rules
 
-- **Never push to `origin/main` autonomously.** The public is release-only;
-  merges and tags are user-authorized per release.
-- **Never move or delete a release tag.** The tag ruleset rejects it, and
-  installers pin tags.
-- **Never rewrite the remote** without explicit per-operation authorization.
+- **Never push to the release branch or move a release tag autonomously.**
+- **Never merge fix branches, deploy, publish CMS changes, or submit URLs for
+  indexing** without explicit per-operation authorization. The dashboard keeps
+  these behind an explicit approval step.
 
-## Release Blog Post
+## Dashboard
 
-After cutting a new release (git tag + `gh release create`), run:
-
-```
-/release-blog
-```
-
-This generates a blog post on https://claude-seo.md/blog/, handles cover image generation, SEO metadata, FAQ schema, internal linking, sitemap/llms.txt updates, Vercel deployment, and Google indexing.
+`dashboard/` holds the hosted Savoir SEO web app (FastAPI + SQLite + background
+worker). See `docs/OPERATIONS.md` for setup, deployment, backup and rollback.

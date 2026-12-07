@@ -1,11 +1,11 @@
-# Claude SEO Installer for Windows
+# Savoir SEO Installer for Windows
 # PowerShell installation script
 
 $ErrorActionPreference = "Stop"
 
 Write-Host "========================================" -ForegroundColor Cyan
-Write-Host "|   Claude SEO - Installer             |" -ForegroundColor Cyan
-Write-Host "|   Claude Code SEO Skill              |" -ForegroundColor Cyan
+Write-Host "|   Savoir SEO - Installer             |" -ForegroundColor Cyan
+Write-Host "|   SEO audit and fix for Claude Code  |" -ForegroundColor Cyan
 Write-Host "========================================" -ForegroundColor Cyan
 Write-Host ""
 
@@ -17,8 +17,8 @@ $script:SeenPython = @()
 
 function Resolve-Python {
     # An override must be supported; it is never silently replaced.
-    if ($env:CLAUDE_SEO_PYTHON) {
-        return Test-PythonCandidate -Exe $env:CLAUDE_SEO_PYTHON -Args @()
+    if ($env:SAVOIR_SEO_PYTHON) {
+        return Test-PythonCandidate -Exe $env:SAVOIR_SEO_PYTHON -Args @()
     }
 
     # The default interpreter first, so an existing runtime keeps its Python.
@@ -112,10 +112,10 @@ $python = Resolve-Python
 if ($null -eq $python) {
     $found = 'no Python'
     if ($script:SeenPython.Count -gt 0) { $found = $script:SeenPython -join ', ' }
-    if ($env:CLAUDE_SEO_PYTHON) {
-        Write-Host "[x] CLAUDE_SEO_PYTHON must be Python 3.$MinMinor to 3.$MaxMinor. Found: $found." -ForegroundColor Red
+    if ($env:SAVOIR_SEO_PYTHON) {
+        Write-Host "[x] SAVOIR_SEO_PYTHON must be Python 3.$MinMinor to 3.$MaxMinor. Found: $found." -ForegroundColor Red
     } else {
-        Write-Host "[x] Claude SEO needs Python 3.$MinMinor to 3.$MaxMinor. Found: $found. Install Python 3.$MaxMinor from python.org or set CLAUDE_SEO_PYTHON." -ForegroundColor Red
+        Write-Host "[x] Savoir SEO needs Python 3.$MinMinor to 3.$MaxMinor. Found: $found. Install Python 3.$MaxMinor from python.org or set SAVOIR_SEO_PYTHON." -ForegroundColor Red
     }
     exit 1
 }
@@ -128,41 +128,71 @@ try {
     exit 1
 }
 
-try {
-    git --version | Out-Null
-    Write-Host "[+] Git detected" -ForegroundColor Green
-} catch {
-    Write-Host "[x] Git is required but not installed." -ForegroundColor Red
-    exit 1
-}
-
 # Set paths
 $SkillDir = "$env:USERPROFILE\.claude\skills\seo"
 $AgentDir = "$env:USERPROFILE\.claude\agents"
-$RepoUrl = "https://github.com/AgriciDaniel/claude-seo"
-# Pin to a specific release tag to prevent silent updates from main.
+# Release source. Savoir SEO installs from, in order:
+#   1. $env:SAVOIR_SEO_SOURCE: an unpacked package directory or a savoir-seo-<version>.zip
+#   2. the package this script ships in (run .\install.ps1 from an unpacked package)
+#   3. $env:SAVOIR_SEO_REPO, or repo_url in release.json: the configured Savoir release repository
 # This default MUST be bumped on every release. CI guard
 # (tests/test_manifest_consistency.py) enforces this matches plugin.json.
-# Override: $env:CLAUDE_SEO_TAG = 'main'; .\install.ps1
-$RepoTag = if ($env:CLAUDE_SEO_TAG) { $env:CLAUDE_SEO_TAG } else { 'v2.7.1' }
+# Override: $env:SAVOIR_SEO_TAG = 'main'; .\install.ps1
+$RepoTag = if ($env:SAVOIR_SEO_TAG) { $env:SAVOIR_SEO_TAG } else { 'v1.0.0' }
+$RepoUrl = $env:SAVOIR_SEO_REPO
+$ScriptRoot = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
+if (-not $RepoUrl) {
+    $releaseJson = Join-Path $ScriptRoot 'release.json'
+    if (Test-Path $releaseJson) {
+        try { $RepoUrl = (Get-Content -Raw $releaseJson | ConvertFrom-Json).repo_url } catch { $RepoUrl = $null }
+    }
+}
+
+function Test-PackageRoot([string]$Path) {
+    return ($Path -and (Test-Path (Join-Path $Path '.claude-plugin\plugin.json')) -and (Test-Path (Join-Path $Path 'skills\seo\SKILL.md')))
+}
 
 # Create directories
 New-Item -ItemType Directory -Force -Path $SkillDir | Out-Null
 New-Item -ItemType Directory -Force -Path $AgentDir | Out-Null
 
-# Clone to temp directory
-$TempDir = Join-Path $env:TEMP "claude-seo-install"
+$TempDir = Join-Path $env:TEMP "savoir-seo-install"
 if (Test-Path $TempDir) {
     Remove-Item -Recurse -Force $TempDir
 }
 
-$keepTemp = ($env:CLAUDE_SEO_KEEP_TEMP -eq '1')
+$keepTemp = ($env:SAVOIR_SEO_KEEP_TEMP -eq '1')
 
 try {
-    Write-Host ">> Downloading Claude SEO ($RepoTag)..." -ForegroundColor Yellow
-    $clone = Invoke-External -Exe 'git' -Args @('clone','-c','core.autocrlf=false','--depth','1','--branch',$RepoTag,$RepoUrl,$TempDir) -Quiet
-    if ($clone.ExitCode -ne 0) {
-        throw "git clone failed. Output:`n$($clone.Output -join "`n")"
+    if ($env:SAVOIR_SEO_SOURCE) {
+        $source = $env:SAVOIR_SEO_SOURCE
+        if ((Test-Path $source -PathType Leaf) -and $source.ToLower().EndsWith('.zip')) {
+            Write-Host ">> Unpacking Savoir SEO package $source..." -ForegroundColor Yellow
+            $unpack = Join-Path $env:TEMP "savoir-seo-unpack"
+            if (Test-Path $unpack) { Remove-Item -Recurse -Force $unpack }
+            Expand-Archive -Path $source -DestinationPath $unpack -Force
+            $inner = Get-ChildItem -Directory $unpack | Where-Object { Test-PackageRoot $_.FullName } | Select-Object -First 1
+            $resolvedSource = if (Test-PackageRoot $unpack) { $unpack } elseif ($inner) { $inner.FullName } else { $null }
+        } else {
+            $resolvedSource = (Resolve-Path $source -ErrorAction SilentlyContinue).Path
+        }
+        if (-not (Test-PackageRoot $resolvedSource)) {
+            throw "SAVOIR_SEO_SOURCE does not point at a Savoir SEO package: $source"
+        }
+        Write-Host ">> Installing Savoir SEO from local package $resolvedSource" -ForegroundColor Yellow
+        Copy-Item -Recurse -Force $resolvedSource $TempDir
+    } elseif (Test-PackageRoot $ScriptRoot) {
+        Write-Host ">> Installing Savoir SEO from this package ($ScriptRoot)" -ForegroundColor Yellow
+        Copy-Item -Recurse -Force $ScriptRoot $TempDir
+    } elseif ($RepoUrl) {
+        try { git --version | Out-Null } catch { throw "Git is required to install from $RepoUrl." }
+        Write-Host ">> Downloading Savoir SEO ($RepoTag) from $RepoUrl..." -ForegroundColor Yellow
+        $clone = Invoke-External -Exe 'git' -Args @('clone','-c','core.autocrlf=false','--depth','1','--branch',$RepoTag,$RepoUrl,$TempDir) -Quiet
+        if ($clone.ExitCode -ne 0) {
+            throw "git clone failed. Output:`n$($clone.Output -join "`n")"
+        }
+    } else {
+        throw "No Savoir SEO source. Run install.ps1 from an unpacked savoir-seo package, set SAVOIR_SEO_SOURCE to a package .zip or directory, or set SAVOIR_SEO_REPO to the Savoir release repository."
     }
 
     # Copy skill files
@@ -226,11 +256,11 @@ try {
     # Copy the stable launcher used by skill and agent instructions. It ships in
     # scripts/ (never a top-level bin/, which hosted marketplaces reject) and
     # resolves runtime.py as a sibling, so it lands beside the copied scripts.
-    $LauncherSource = Join-Path $ScriptsPath 'claude-seo'
+    $LauncherSource = Join-Path $ScriptsPath 'savoir-seo'
     $SkillLauncherDir = Join-Path $SkillDir 'scripts'
     if (Test-Path $LauncherSource) {
         New-Item -ItemType Directory -Force -Path $SkillLauncherDir | Out-Null
-        Copy-Item -Force $LauncherSource (Join-Path $SkillLauncherDir 'claude-seo')
+        Copy-Item -Force $LauncherSource (Join-Path $SkillLauncherDir 'savoir-seo')
     }
 
     # Copy hooks
@@ -295,8 +325,8 @@ try {
     # launcher token in installed Markdown to the absolute installed path.
     # Claude Code's Bash tool expands $HOME on Windows as well as Unix. The
     # replacement consumes the plugin-root token, so a second pass is a no-op.
-    $pluginRunner = '"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run'
-    $manualRunner = '"$HOME/.claude/skills/seo/scripts/claude-seo" run'
+    $pluginRunner = '"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run'
+    $manualRunner = '"$HOME/.claude/skills/seo/scripts/savoir-seo" run'
     $installedDocs = @()
     Get-ChildItem -Path $SkillsPath -Directory | ForEach-Object {
         $sourceRoot = $_.FullName
@@ -336,10 +366,10 @@ try {
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
     $installedDocs | ForEach-Object {
         $text = [System.IO.File]::ReadAllText($_.FullName)
-        $pluginSetup = '"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" setup'
-        $pluginDoctor = '"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" doctor'
-        $manualSetup = '"$HOME/.claude/skills/seo/scripts/claude-seo" setup'
-        $manualDoctor = '"$HOME/.claude/skills/seo/scripts/claude-seo" doctor'
+        $pluginSetup = '"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" setup'
+        $pluginDoctor = '"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" doctor'
+        $manualSetup = '"$HOME/.claude/skills/seo/scripts/savoir-seo" setup'
+        $manualDoctor = '"$HOME/.claude/skills/seo/scripts/savoir-seo" doctor'
         $updated = $text.Replace($pluginRunner, $manualRunner)
         $updated = $updated.Replace($pluginSetup, $manualSetup)
         $updated = $updated.Replace($pluginDoctor, $manualDoctor)
@@ -372,10 +402,14 @@ try {
     if (-not $keepTemp -and (Test-Path $TempDir)) {
         Remove-Item -Recurse -Force $TempDir
     }
+    $unpackDir = Join-Path $env:TEMP 'savoir-seo-unpack'
+    if (-not $keepTemp -and (Test-Path $unpackDir)) {
+        Remove-Item -Recurse -Force $unpackDir
+    }
 }
 
 Write-Host ""
-Write-Host "[+] Claude SEO installed successfully!" -ForegroundColor Green
+Write-Host "[+] Savoir SEO installed successfully!" -ForegroundColor Green
 Write-Host ""
 Write-Host "Usage:" -ForegroundColor Cyan
 Write-Host "  1. Start Claude Code:  claude"

@@ -1,0 +1,52 @@
+# Savoir SEO: web + worker + Caddy (automatic HTTPS). Run from this directory:
+#   cp .env.example .env   # fill in SAVOIR_SEO_SECRET_KEY, SAVOIR_SEO_DOMAIN, ANTHROPIC_API_KEY
+#   docker compose up -d --build
+#   docker compose run --rm web create-user you@example.com --admin --password-env INITIAL_PASSWORD
+name: savoir-seo
+
+x-app: &app
+  image: savoir-seo:1.0.0
+  build:
+    context: ..
+    dockerfile: dashboard/Dockerfile
+  env_file: .env
+  volumes:
+    - savoir-data:/data
+  restart: unless-stopped
+
+services:
+  web:
+    <<: *app
+    command: ["serve"]
+    expose: ["8080"]
+    environment:
+      # Only Caddy can reach this port (not published), so its X-Forwarded-* headers are trusted.
+      SAVOIR_SEO_TRUSTED_PROXIES: "*"
+
+  worker:
+    <<: *app
+    command: ["worker"]
+    # The worker has no HTTP port; the web service's /healthz reports the worker heartbeat.
+    healthcheck:
+      disable: true
+    depends_on:
+      web:
+        condition: service_healthy
+    stop_grace_period: 60s
+
+  caddy:
+    image: caddy:2.10
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      SAVOIR_SEO_DOMAIN: ${SAVOIR_SEO_DOMAIN:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [web]
+
+volumes:
+  savoir-data:
+  caddy-data:
+  caddy-config:

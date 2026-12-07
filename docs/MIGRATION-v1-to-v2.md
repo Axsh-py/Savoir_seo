@@ -1,4 +1,4 @@
-# Migrating from claude-seo v1.x to v2.0.0
+# Migrating from savoir-seo v1.x to v2.0.0
 
 v2 is **backward-compatible by design**. Every v1.x CLI invocation, every
 script signature, and every skill command still works. The breaking
@@ -166,22 +166,22 @@ Clone the release tag, inspect `install.sh`, and run it locally:
 
 ```bash
 # Clone the pinned release tag, review install.sh, then run
-git clone --depth 1 --branch v2.7.1 https://github.com/AgriciDaniel/claude-seo.git
-cat claude-seo/install.sh
-bash claude-seo/install.sh
+git clone --depth 1 --branch v1.0.0 "$SAVOIR_SEO_REPO" savoir-seo
+cat savoir-seo/install.sh
+bash savoir-seo/install.sh
 
 # Verify the new requirements pin landed
-pip install -r claude-seo/requirements.txt
+pip install -r savoir-seo/requirements.txt
 
 # Confirm Playwright Chromium is installed (used by render_page)
 playwright install chromium
 
 # Verify manifest consistency
-python3 -m pytest claude-seo/tests/test_manifest_consistency.py -v
+python3 -m pytest savoir-seo/tests/test_manifest_consistency.py -v
 ```
 
 That's it. The first time you run anything that touches
-`~/.config/claude-seo/oauth-token.json`, v2 will silently re-chmod it
+`~/.config/savoir-seo/oauth-token.json`, v2 will silently re-chmod it
 to `0o600`, no user action required.
 
 ## Test coverage

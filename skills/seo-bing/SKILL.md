@@ -5,8 +5,8 @@ user-invocable: true
 argument-hint: "[command] [url]"
 license: MIT
 metadata:
-  version: "2.7.1"
-compatibility: "Requires BING_WEBMASTER_API_KEY and (optionally) INDEXNOW_KEY in ~/.config/claude-seo/bing-webmaster.json (or $CLAUDE_SEO_PROFILE_DIR/bing-webmaster.json; env vars override). The skill ships with the claude-seo plugin; run extensions/bing-webmaster/install.sh once to store the keys."
+  version: "1.0.0"
+compatibility: "Requires BING_WEBMASTER_API_KEY and (optionally) INDEXNOW_KEY in ~/.config/savoir-seo/bing-webmaster.json (or $SAVOIR_SEO_PROFILE_DIR/bing-webmaster.json; env vars override). The skill ships with the savoir-seo plugin; run extensions/bing-webmaster/install.sh once to store the keys."
 ---
 
 # seo-bing
@@ -18,12 +18,12 @@ specifically for **Amazon/Bing/Naver/Seznam.cz/Yandex/Yep indexing** and
 
 ## Prerequisites
 
-- This skill loads with the claude-seo plugin, so a plugin install needs no
+- This skill loads with the savoir-seo plugin, so a plugin install needs no
   skill copy. Manual installs get it from the main installer.
 - Store the keys once: run `extensions/bing-webmaster/install.sh` or `install.ps1`
   from the plugin or repository folder. It writes `BING_WEBMASTER_API_KEY`,
   `INDEXNOW_KEY`, and `INDEXNOW_KEY_LOCATION` to
-  `~/.config/claude-seo/bing-webmaster.json` (respecting `CLAUDE_SEO_PROFILE_DIR`,
+  `~/.config/savoir-seo/bing-webmaster.json` (respecting `SAVOIR_SEO_PROFILE_DIR`,
   with environment variables taking precedence).
 - A Bing Webmaster Tools API key.
 - Optional: an IndexNow host key (32+ chars) published at the URL
@@ -33,11 +33,11 @@ specifically for **Amazon/Bing/Naver/Seznam.cz/Yandex/Yep indexing** and
 
 | Command | Underlying script |
 |---|---|
-| `/seo bing links <url>` | `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run bing_webmaster.py links <url>` |
-| `/seo bing compare <urlA> <urlB>` | `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run bing_webmaster.py compare <urlA> <urlB>`; both properties must be registered to the API account |
-| `/seo bing submit <url>` (single URL) | `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run indexnow_submit.py --host ... --urls <url>` |
-| `/seo bing submit-batch <file>` | `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run indexnow_submit.py --host ... --urls-file <file>` |
-| `/seo bing verify-indexnow` | `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run indexnow_submit.py --host ... --verify-only` |
+| `/seo bing links <url>` | `"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run bing_webmaster.py links <url>` |
+| `/seo bing compare <urlA> <urlB>` | `"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run bing_webmaster.py compare <urlA> <urlB>`; both properties must be registered to the API account |
+| `/seo bing submit <url>` (single URL) | `"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run indexnow_submit.py --host ... --urls <url>` |
+| `/seo bing submit-batch <file>` | `"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run indexnow_submit.py --host ... --urls-file <file>` |
+| `/seo bing verify-indexnow` | `"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run indexnow_submit.py --host ... --verify-only` |
 
 ## When this skill applies
 

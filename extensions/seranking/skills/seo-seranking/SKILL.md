@@ -2,7 +2,7 @@
 name: seo-seranking
 description: SE Ranking AI visibility analyst (extension). Tracks AI Share-of-Voice across ChatGPT, Gemini, Perplexity, AI Overviews, and AI Mode in a single query.
 metadata:
-  version: "2.7.1"
+  version: "1.0.0"
 compatibility: "Requires an SE Ranking API key (set SERANKING_API_KEY by running extensions/seranking/install.sh)."
 ---
 
@@ -13,8 +13,8 @@ Live AI visibility tracking via the SE Ranking REST API.
 ## Prerequisites
 
 - Run `extensions/seranking/install.sh` (or `install.ps1`).
-- An SE Ranking API key (https://seranking.com/api.html), stored in `~/.config/claude-seo/seranking.json` or `SERANKING_API_KEY` env var.
-- Before any call, verify configuration with `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run --extension seranking seranking_auth.py --status`. Never read `~/.claude/settings.json` or `~/.config/claude-seo/seranking.json` directly into context. If unconfigured, tell the user to run the installer.
+- An SE Ranking API key (https://seranking.com/api.html), stored in `~/.config/savoir-seo/seranking.json` or `SERANKING_API_KEY` env var.
+- Before any call, verify configuration with `"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run --extension seranking seranking_auth.py --status`. Never read `~/.claude/settings.json` or `~/.config/savoir-seo/seranking.json` directly into context. If unconfigured, tell the user to run the installer.
 
 ## Routing
 
@@ -35,8 +35,8 @@ an argument (including as an `apikey` parameter) and never read or print the
 credential file.
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run --extension seranking seranking_api.py GET /v1/account/subscription
-"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run --extension seranking seranking_api.py GET /v1/domain/competitors --param source=us --param domain=example.com --param type=organic
+"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run --extension seranking seranking_api.py GET /v1/account/subscription
+"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run --extension seranking seranking_api.py GET /v1/domain/competitors --param source=us --param domain=example.com --param type=organic
 ```
 
 - `GET` works on any `/v1` path; add query parameters with repeated `--param key=value`.
@@ -70,7 +70,7 @@ SE Ranking bills credits on successful (2xx) responses only. Documented costs
 per request, so 3,200 for the four engines; leaderboard 7,500 per request;
 backlinks summary 100 per target; domain competitors, keywords and keyword
 comparison 100 per request. State the cost and get a yes before any AI search
-call. Use `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run dataforseo_costs.py` to log
+call. Use `"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run dataforseo_costs.py` to log
 spend across vendors.
 
 ## Cross-skill delegation

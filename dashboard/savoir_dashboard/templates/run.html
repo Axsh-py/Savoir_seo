@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}Run {{ run.id }} · {{ project.name }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/">Websites</a> / <a href="/projects/{{ project.id }}">{{ project.name }}</a> / Run {{ run.id }}</div>
+<h1>Audit run {{ run.id }}</h1>
+<p class="sub"><span class="url">{{ run.url }}</span> · {{ run.mode }} audit · {{ run.started_at|ts }} · <span class="pill st-{{ run.status }}">{{ run.status }}</span></p>
+{% if run.status != "succeeded" %}<div class="alert bad">This run did not finish: {{ summary.error|default("unknown error") }}</div>{% endif %}
+{% if summary.scores %}
+<div class="kpis">
+  <div class="kpi"><b>{{ summary.scores.health }}</b><span>health score</span></div>
+  <div class="kpi"><b>{{ all_count }}</b><span>findings</span></div>
+  {% for sev in ["Critical", "High", "Medium", "Low"] %}<div class="kpi"><b>{{ summary.scores.severity_counts.get(sev, 0) }}</b><span>{{ sev }}</span></div>{% endfor %}
+  <div class="kpi"><b>{{ summary.scores.fixable }}</b><span>auto-fixable</span></div>
+  <div class="kpi"><b>{{ summary.pages_checked }}</b><span>pages checked</span></div>
+</div>
+<p class="small">Stack: <b>{{ summary.stack }}</b>{% if summary.stack_evidence %} ({{ summary.stack_evidence }}){% endif %} · data sources: {{ summary.data_sources|join(", ") }} ·
+Reports: <a href="/projects/{{ project.id }}/runs/{{ run.id }}/report.pdf">PDF</a> · <a href="/projects/{{ project.id }}/runs/{{ run.id }}/report.html">HTML</a> · <a href="/projects/{{ project.id }}/runs/{{ run.id }}/report.xlsx">Excel</a>
+{% if other_runs %} · compare with
+  {% for r in other_runs[:3] %}<a href="/projects/{{ project.id }}/compare?a={{ r.id }}&amp;b={{ run.id }}">run {{ r.id }}</a>{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}</p>
+{% endif %}
+
+<details class="card"><summary>Crawl limits, coverage and unavailable data</summary>
+<table>
+  <tr><th>Limit</th><th>Value</th></tr>
+  <tr><td>Pages crawled / max</td><td>{{ limits.pages_crawled }} / {{ limits.max_pages }} (depth {{ limits.max_depth }}){% if limits.truncated %} · <b>truncated: more pages exist</b>{% endif %}</td></tr>
+  <tr><td>Requests made</td><td>{{ limits.requests_made }} · time budget {{ limits.time_budget_s }}s</td></tr>
+  <tr><td>Crawl complete</td><td>{{ limits.crawl_complete }}{% if limits.depth_limited %} · depth limited{% endif %}{% if limits.rate_limited %} · rate limited{% endif %}{% if limits.stopped_by_time_budget %} · <b>stopped by the time budget: results are partial</b>{% endif %}</td></tr>
+  <tr><td>robots.txt</td><td>{{ limits.robots_status }}{% if limits.robots_skipped %} · skipped by robots: {{ limits.robots_skipped }}{% endif %}</td></tr>
+  <tr><td>Sitemap URLs</td><td>{{ limits.sitemap_urls_count }}{% if limits.uncrawled_sitemap_urls %} ({{ limits.uncrawled_sitemap_urls|length }} not crawled in this run){% endif %}</td></tr>
+  <tr><td>Fetch errors</td><td>{{ limits.errors_count }}</td></tr>
+  <tr><td>Rendered evidence</td><td>{% if limits.rendering and limits.rendering.enabled %}{{ limits.rendering.pages|length }} page(s) rendered in Chromium{% if limits.rendering.error %} · <span class="muted">{{ limits.rendering.error }}</span>{% endif %}{% else %}off{% endif %}</td></tr>
+</table>
+{% if limits.unavailable %}
+<h3>Not measured in this run</h3>
+<ul class="small">{% for u in limits.unavailable %}<li><b>{{ u.metric }}</b>: {{ u.reason }}</li>{% endfor %}</ul>
+{% endif %}
+{% if limits.blocked_pages %}<h3>Blocked pages</h3><ul class="small">{% for b in limits.blocked_pages %}<li class="url">{{ b.url }}: {{ b.error }}</li>{% endfor %}</ul>{% endif %}
+{% if metrics %}<h3>Performance metrics (provider data)</h3><pre>{{ metrics|tojson_pretty }}</pre>{% endif %}
+</details>
+
+{% if summary.scores %}
+<h2>Category scores</h2>
+<table><tr><th>Category</th><th>Score</th></tr>
+{% for cat, val in summary.scores.categories.items() %}<tr><td>{{ cat }}</td><td>{{ val }}</td></tr>{% endfor %}
+</table>
+{% endif %}
+
+<h2>Findings</h2>
+<div class="filters small">Severity:
+  <a href="?category={{ filters.category }}&amp;policy={{ filters.policy }}" class="{{ 'on' if not filters.severity }}">all</a>
+  {% for sev in ["Critical", "High", "Medium", "Low", "Info"] %}<a href="?severity={{ sev }}&amp;category={{ filters.category }}&amp;policy={{ filters.policy }}" class="{{ 'on' if filters.severity == sev }}">{{ sev }}</a>{% endfor %}
+</div>
+<div class="filters small">Category:
+  <a href="?severity={{ filters.severity }}&amp;policy={{ filters.policy }}" class="{{ 'on' if not filters.category }}">all</a>
+  {% for c in categories %}<a href="?severity={{ filters.severity }}&amp;category={{ c|urlencode }}&amp;policy={{ filters.policy }}" class="{{ 'on' if filters.category == c }}">{{ c }}</a>{% endfor %}
+</div>
+<div class="filters small">Fix policy:
+  <a href="?severity={{ filters.severity }}&amp;category={{ filters.category|urlencode }}" class="{{ 'on' if not filters.policy }}">all</a>
+  {% for p in ["auto", "review", "proposal"] %}<a href="?severity={{ filters.severity }}&amp;category={{ filters.category|urlencode }}&amp;policy={{ p }}" class="{{ 'on' if filters.policy == p }}">{{ p }}</a>{% endfor %}
+</div>
+
+{% set can_fix = role in ("editor", "owner") and run.status == "succeeded" %}
+<form method="post" action="/projects/{{ project.id }}/fixes" data-confirm="Start an AI fix job for the selected findings? Changes go to a separate branch; nothing is merged or deployed.">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<table>
+  <tr>{% if can_fix %}<th><input type="checkbox" data-select-all aria-label="Select all"></th>{% endif %}
+    <th>Severity</th><th>Finding</th><th>Category</th><th>URLs</th><th>Fix policy</th><th>Latest fix</th></tr>
+  {% for f in findings %}
+  {% set lf = latest_fix.get(f.fingerprint) %}
+  <tr>
+    {% if can_fix %}<td><input type="checkbox" name="finding_id" value="{{ f.id }}" aria-label="Select {{ f.title }}"></td>{% endif %}
+    <td><span class="pill sev-{{ f.severity }}">{{ f.severity }}</span></td>
+    <td><a href="/projects/{{ project.id }}/runs/{{ run.id }}/findings/{{ f.id }}">{{ f.title }}</a><br><span class="small muted">{{ f.message|truncate(180) }}</span>
+      <br><span class="src">{{ f.check_id }}</span> {% if f.evidence.source %}<span class="src">{{ f.evidence.source }}</span>{% endif %}</td>
+    <td class="small">{{ f.category }}</td>
+    <td class="small">{{ f.urls|length }}</td>
+    <td><span class="pill pol-{{ f.fix_policy }}" title="{{ f.policy_reason }}">{{ f.fix_policy }}</span></td>
+    <td>{% if lf %}<a href="/projects/{{ project.id }}/fixes/{{ lf.job_id }}"><span class="pill st-{{ lf.state }}">{{ lf.state }}</span></a>{% else %}<span class="muted small">—</span>{% endif %}</td>
+  </tr>
+  {% else %}<tr><td colspan="7" class="muted">No findings match these filters.</td></tr>{% endfor %}
+</table>
+{% if can_fix and findings %}
+<div class="card">
+  <p class="flush small"><b>Audit + Fix</b> · connection: {{ connection.kind }}.
+  {% if connection.kind == "git" %}Each selected issue is confirmed in a build of <span class="src">{{ connection.config.base_branch|default("main", true) }}</span>, changed by the AI on branch <span class="src">savoir-seo/fix-&lt;job&gt;</span>, built and re-tested with the same checks.
+  Prices, claims, redirects and indexing decisions are never auto-approved.{% else %}No source connection: the job will explain where each fix belongs (Audit Only).{% endif %}</p>
+  <button type="submit">Fix selected with AI</button> <span class="small muted">Up to 20 findings per job.</span>
+</div>
+{% endif %}
+</form>
+
+<details class="card"><summary>Checked URLs ({{ checked_urls|length }})</summary>
+<table><tr><th>URL</th><th>Status</th><th>Note</th></tr>
+{% for c in checked_urls %}<tr><td class="url">{{ c.url }}</td><td>{{ c.status }}</td><td class="small">{{ c.error or c.final_url or "" }}</td></tr>{% endfor %}
+</table>
+{% if robots %}<h3>robots.txt</h3><p class="small">Status {{ robots.status }}{% if robots.blocks_all %} · <b>blocks all crawlers</b>{% endif %} · sitemaps: {{ robots.sitemaps|join(", ") if robots.sitemaps else "none declared" }}</p>
+{% if robots.excerpt %}<pre>{{ robots.excerpt }}</pre>{% endif %}{% endif %}
+</details>
+{% endblock %}

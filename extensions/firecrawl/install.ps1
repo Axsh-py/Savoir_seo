@@ -1,9 +1,9 @@
-# Firecrawl Extension Installer for Claude SEO (Windows)
+# Firecrawl Extension Installer for Savoir SEO (Windows)
 $ErrorActionPreference = 'Stop'
 
 Write-Host "====================================" -ForegroundColor Cyan
 Write-Host "  Firecrawl Extension - Installer" -ForegroundColor Cyan
-Write-Host "  For Claude SEO" -ForegroundColor Cyan
+Write-Host "  For Savoir SEO" -ForegroundColor Cyan
 Write-Host "====================================" -ForegroundColor Cyan
 Write-Host ""
 
@@ -16,13 +16,13 @@ $McpConfigFile = "$env:USERPROFILE\.claude.json"
 
 # Check prerequisites
 if (-not (Test-Path $SeoSkillDir)) {
-    Write-Host "x Claude SEO is not installed." -ForegroundColor Red
+    Write-Host "x Savoir SEO is not installed." -ForegroundColor Red
     Write-Host "  Install it first:"
-    Write-Host "    git clone --depth 1 --branch v2.7.1 https://github.com/AgriciDaniel/claude-seo.git"
-    Write-Host "    powershell -ExecutionPolicy Bypass -File claude-seo\install.ps1"
+    Write-Host "    Unpack the Savoir SEO package (savoir-seo-<version>.zip) and run its install.ps1"
+    Write-Host "    powershell -ExecutionPolicy Bypass -File savoir-seo\install.ps1"
     exit 1
 }
-Write-Host "v Claude SEO detected" -ForegroundColor Green
+Write-Host "v Savoir SEO detected" -ForegroundColor Green
 
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
     Write-Host "x Node.js 22+ is required but not installed." -ForegroundColor Red

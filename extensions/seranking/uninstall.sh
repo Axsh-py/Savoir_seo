@@ -2,7 +2,7 @@
 set -euo pipefail
 SKILL_DIR="${HOME}/.claude/skills/seo-seranking"
 EXT_DIR="${HOME}/.claude/skills/seo/extensions/seranking"
-CONFIG_DIR="${CLAUDE_SEO_PROFILE_DIR:-${HOME}/.config/claude-seo}"
+CONFIG_DIR="${SAVOIR_SEO_PROFILE_DIR:-${HOME}/.config/savoir-seo}"
 CONFIG_JSON="${CONFIG_DIR}/seranking.json"
 SETTINGS_JSON="${HOME}/.claude/settings.json"
 [ -d "${SKILL_DIR}" ] && rm -rf "${SKILL_DIR}" && echo "✓ Removed ${SKILL_DIR}"

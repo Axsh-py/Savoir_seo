@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}{{ finding.title }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/">Websites</a> / <a href="/projects/{{ project.id }}">{{ project.name }}</a> / <a href="/projects/{{ project.id }}/runs/{{ run.id }}">Run {{ run.id }}</a> / Finding</div>
+<h1>{{ finding.title }}</h1>
+<p class="sub"><span class="pill sev-{{ finding.severity }}">{{ finding.severity }}</span> · {{ finding.category }} · <span class="src">{{ finding.check_id }}</span> · fix policy <span class="pill pol-{{ finding.fix_policy }}">{{ finding.fix_policy }}</span></p>
+<div class="card">
+  <p class="flush">{{ finding.message }}</p>
+  {% if finding.recommendation %}<p><b>Recommendation.</b> {{ finding.recommendation }}</p>{% endif %}
+  {% if finding.policy_reason %}<p class="small muted">Why this policy: {{ finding.policy_reason }}</p>{% endif %}
+  {% if role in ("editor", "owner") and run.status == "succeeded" %}
+  <form method="post" action="/projects/{{ project.id }}/fixes" data-confirm="Start an AI fix job for this finding? Changes go to a separate branch; nothing is merged or deployed.">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="finding_id" value="{{ finding.id }}">
+    <button type="submit">{% if connection.kind == "git" %}Fix with AI{% else %}Diagnose (Audit Only){% endif %}</button>
+  </form>
+  {% endif %}
+</div>
+
+<h2>Affected URLs ({{ finding.urls|length }})</h2>
+<ul class="small">{% for u in finding.urls[:50] %}<li class="url">{{ u }}</li>{% endfor %}</ul>
+{% if finding.urls|length > 50 %}<p class="small muted">… and {{ finding.urls|length - 50 }} more.</p>{% endif %}
+
+<h2>Evidence</h2>
+<p class="small">Source: <span class="src">{{ finding.evidence.source|default("check") }}</span>
+  <span class="muted">(raw = server HTML as fetched; rendered = Chromium DOM; http = response status/headers)</span>
+  {% if finding.evidence.truncated %} · evidence truncated{% endif %}</p>
+<table><tr><th>URL</th><th>Observed</th></tr>
+{% for item in finding.evidence.get("items", []) %}<tr><td class="url">{{ item.url }}</td><td><pre>{{ item.observed|tojson_pretty }}</pre></td></tr>{% endfor %}
+</table>
+
+{% if observations %}
+<h2>Page signals (raw HTML)</h2>
+<table><tr><th>URL</th><th>Title</th><th>Canonical</th><th>og:url / og:image</th></tr>
+{% for u, o in observations.items() %}<tr><td class="url">{{ u }}</td><td class="small">{{ o.title }}</td><td class="url">{{ o.canonical or "—" }}</td><td class="url">{{ o["og:url"] or "—" }}<br>{{ o["og:image"] or "—" }}</td></tr>{% endfor %}
+</table>
+{% endif %}
+
+{% if excerpts %}
+<details class="card"><summary>Raw HTML excerpts (untrusted page content, shown as text)</summary>
+{% for u, h in excerpts.items() %}<h3 class="url">{{ u }}</h3><pre>{{ h }}</pre>{% endfor %}
+</details>
+{% endif %}
+
+<h2>Fix history for this issue</h2>
+<table><tr><th>Job</th><th>State</th><th>Message</th><th>Updated</th></tr>
+{% for h in history %}<tr><td><a href="/projects/{{ project.id }}/fixes/{{ h.job_id }}">{{ h.job_id }}</a></td><td><span class="pill st-{{ h.state }}">{{ h.state }}</span></td><td class="small">{{ h.message }}</td><td class="nowrap small">{{ h.updated_at|ts }}</td></tr>
+{% else %}<tr><td colspan="4" class="muted">No fix attempts yet.</td></tr>{% endfor %}
+</table>
+{% endblock %}

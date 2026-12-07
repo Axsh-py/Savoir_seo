@@ -25,8 +25,8 @@ def _run_guard(
     env_overrides: dict[str, str | None] | None = None,
 ) -> subprocess.CompletedProcess:
     env = os.environ.copy()
-    env.pop("CLAUDE_SEO_DATAFORSEO_APPROVED", None)
-    env.pop("CLAUDE_SEO_PROFILE_DIR", None)
+    env.pop("SAVOIR_SEO_DATAFORSEO_APPROVED", None)
+    env.pop("SAVOIR_SEO_PROFILE_DIR", None)
     if env_overrides:
         for key, value in env_overrides.items():
             if value is None:
@@ -56,9 +56,9 @@ def _run_via_node_runner(
     if not node:
         pytest.skip("node not installed")
     env = os.environ.copy()
-    env["CLAUDE_SEO_PYTHON"] = sys.executable
-    env.pop("CLAUDE_SEO_DATAFORSEO_APPROVED", None)
-    env.pop("CLAUDE_SEO_PROFILE_DIR", None)
+    env["SAVOIR_SEO_PYTHON"] = sys.executable
+    env.pop("SAVOIR_SEO_DATAFORSEO_APPROVED", None)
+    env.pop("SAVOIR_SEO_PROFILE_DIR", None)
     if env_overrides:
         for key, value in env_overrides.items():
             if value is None:
@@ -137,7 +137,7 @@ def test_run_python_hook_js_forwards_dataforseo_ask_and_block(tmp_path: Path) ->
             "tool_name": "mcp__dataforseo__backlinks_backlinks",
             "tool_input": {"target": "example.com"},
         },
-        env_overrides={"CLAUDE_SEO_CONFIG_DIR": str(tmp_path)},
+        env_overrides={"SAVOIR_SEO_CONFIG_DIR": str(tmp_path)},
     )
     out = _parse_ask_decision(ask_proc)
     assert "backlinks_backlinks" in out["permissionDecisionReason"]
@@ -261,7 +261,7 @@ def test_dataforseo_low_cost_and_free_endpoints_under_budget_are_allowed(tmp_pat
                 "tool_name": f"mcp__dataforseo__{endpoint}",
                 "tool_input": {},
             },
-            env_overrides={"CLAUDE_SEO_CONFIG_DIR": str(tmp_path)},
+            env_overrides={"SAVOIR_SEO_CONFIG_DIR": str(tmp_path)},
         )
         assert res.returncode == 0, res.stderr
         assert res.stdout == ""
@@ -275,7 +275,7 @@ def test_dataforseo_warn_endpoint_emits_ask_until_approved(tmp_path: Path) -> No
     }
     res_ask = _run_guard(
         payload,
-        env_overrides={"CLAUDE_SEO_CONFIG_DIR": str(tmp_path)},
+        env_overrides={"SAVOIR_SEO_CONFIG_DIR": str(tmp_path)},
     )
     out = _parse_ask_decision(res_ask)
     assert "confirmation" in out["permissionDecisionReason"].lower()
@@ -285,8 +285,8 @@ def test_dataforseo_warn_endpoint_emits_ask_until_approved(tmp_path: Path) -> No
     res_approved = _run_guard(
         payload,
         env_overrides={
-            "CLAUDE_SEO_CONFIG_DIR": str(tmp_path),
-            "CLAUDE_SEO_DATAFORSEO_APPROVED": "1",
+            "SAVOIR_SEO_CONFIG_DIR": str(tmp_path),
+            "SAVOIR_SEO_DATAFORSEO_APPROVED": "1",
         },
     )
     assert res_approved.returncode == 0, res_approved.stderr
@@ -307,12 +307,12 @@ def test_dataforseo_unknown_endpoint_emits_ask_under_budget_and_blocks_over_budg
 
     res_ask = _run_guard(
         payload,
-        env_overrides={"CLAUDE_SEO_CONFIG_DIR": str(tmp_path)},
+        env_overrides={"SAVOIR_SEO_CONFIG_DIR": str(tmp_path)},
     )
     out = _parse_ask_decision(res_ask)
     assert "unknown_endpoint" in out["permissionDecisionReason"]
 
-    # Spend $1.00: unknown endpoint must HARD-BLOCK even if CLAUDE_SEO_DATAFORSEO_APPROVED=1.
+    # Spend $1.00: unknown endpoint must HARD-BLOCK even if SAVOIR_SEO_DATAFORSEO_APPROVED=1.
     (tmp_path / "dataforseo-ledger.json").write_text(
         json.dumps(
             {
@@ -330,8 +330,8 @@ def test_dataforseo_unknown_endpoint_emits_ask_under_budget_and_blocks_over_budg
     res_blocked = _run_guard(
         payload,
         env_overrides={
-            "CLAUDE_SEO_CONFIG_DIR": str(tmp_path),
-            "CLAUDE_SEO_DATAFORSEO_APPROVED": "1",
+            "SAVOIR_SEO_CONFIG_DIR": str(tmp_path),
+            "SAVOIR_SEO_DATAFORSEO_APPROVED": "1",
         },
     )
     assert res_blocked.returncode == 2
@@ -363,8 +363,8 @@ def test_dataforseo_daily_budget_exceeded_blocks_even_with_approval_env(tmp_path
             "tool_input": {"keyword": "seo"},
         },
         env_overrides={
-            "CLAUDE_SEO_CONFIG_DIR": str(tmp_path),
-            "CLAUDE_SEO_DATAFORSEO_APPROVED": "1",
+            "SAVOIR_SEO_CONFIG_DIR": str(tmp_path),
+            "SAVOIR_SEO_DATAFORSEO_APPROVED": "1",
         },
     )
     assert res.returncode == 2
@@ -378,7 +378,7 @@ def test_dataforseo_corrupt_ledger_fails_closed_without_traceback(tmp_path: Path
             "tool_name": "mcp__dataforseo__serp_organic_live_advanced",
             "tool_input": {"keyword": "seo"},
         },
-        env_overrides={"CLAUDE_SEO_CONFIG_DIR": str(tmp_path)},
+        env_overrides={"SAVOIR_SEO_CONFIG_DIR": str(tmp_path)},
     )
     assert res.returncode == 2
     assert "Traceback" not in res.stderr
@@ -392,7 +392,7 @@ def test_dataforseo_corrupt_ledger_fails_closed_without_traceback(tmp_path: Path
 
 @pytest.mark.parametrize("tool_name", ["Read", "Write", "Edit"])
 @pytest.mark.parametrize("path_key", ["file_path", "path"])
-def test_claude_seo_owned_credential_stores_are_hard_blocked(
+def test_savoir_seo_owned_credential_stores_are_hard_blocked(
     tmp_path: Path, tool_name: str, path_key: str
 ) -> None:
     fake_home = tmp_path / "home"
@@ -400,19 +400,19 @@ def test_claude_seo_owned_credential_stores_are_hard_blocked(
     profile_dir = tmp_path / "custom-profile"
     profile_dir.mkdir()
     blocked_targets = [
-        "~/.config/claude-seo/google.json",
-        str(fake_home / ".config" / "claude-seo" / "matomo.json"),
-        str(fake_home / ".config" / "claude-seo" / "nested" / "token.json"),
+        "~/.config/savoir-seo/google.json",
+        str(fake_home / ".config" / "savoir-seo" / "matomo.json"),
+        str(fake_home / ".config" / "savoir-seo" / "nested" / "token.json"),
         str(profile_dir / "google-api.json"),
         str(profile_dir / "nested" / "profound.json"),
         str(tmp_path / "project" / ".shopify-env"),
         str(fake_home / ".shopify-env"),
-        str(fake_home / "project" / ".." / ".config" / "claude-seo" / "oauth-token.json"),
+        str(fake_home / "project" / ".." / ".config" / "savoir-seo" / "oauth-token.json"),
     ]
     env = {
         "HOME": str(fake_home),
         "USERPROFILE": str(fake_home),
-        "CLAUDE_SEO_PROFILE_DIR": str(profile_dir),
+        "SAVOIR_SEO_PROFILE_DIR": str(profile_dir),
     }
     for target in blocked_targets:
         res = _run_guard(
@@ -472,10 +472,10 @@ def test_ordinary_workspace_files_are_allowed(tmp_path: Path, tool_name: str) ->
 
 def test_symlinks_to_owned_and_shared_credential_files(tmp_path: Path) -> None:
     fake_home = tmp_path / "home"
-    (fake_home / ".config" / "claude-seo").mkdir(parents=True)
+    (fake_home / ".config" / "savoir-seo").mkdir(parents=True)
     (fake_home / ".claude").mkdir(parents=True)
 
-    owned_secret = fake_home / ".config" / "claude-seo" / "oauth-token.json"
+    owned_secret = fake_home / ".config" / "savoir-seo" / "oauth-token.json"
     owned_secret.write_text('{"token": "secret"}', encoding="utf-8")
     owned_link = tmp_path / "harmless-owned.json"
 
@@ -510,7 +510,7 @@ def test_node_runner_file_tool_fast_path_never_spawns_python(tmp_path: Path) -> 
         pytest.skip("node not installed")
 
     fake_home = tmp_path / "home"
-    (fake_home / ".config" / "claude-seo").mkdir(parents=True)
+    (fake_home / ".config" / "savoir-seo").mkdir(parents=True)
     (fake_home / ".claude").mkdir(parents=True)
     profile_dir = tmp_path / "seo-profile"
     profile_dir.mkdir()
@@ -530,8 +530,8 @@ def test_node_runner_file_tool_fast_path_never_spawns_python(tmp_path: Path) -> 
     base_env = {
         "HOME": str(fake_home),
         "USERPROFILE": str(fake_home),
-        "CLAUDE_SEO_PROFILE_DIR": str(profile_dir),
-        "CLAUDE_SEO_PYTHON": str(poison_py),
+        "SAVOIR_SEO_PROFILE_DIR": str(profile_dir),
+        "SAVOIR_SEO_PYTHON": str(poison_py),
         "PATH": str(poison_dir),
     }
 
@@ -544,9 +544,9 @@ def test_node_runner_file_tool_fast_path_never_spawns_python(tmp_path: Path) -> 
     assert res_ok.stdout == ""
     assert res_ok.stderr == ""
 
-    # 2. Owned stores (~/.config/claude-seo, $CLAUDE_SEO_PROFILE_DIR, .shopify-env) -> exit 2.
+    # 2. Owned stores (~/.config/savoir-seo, $SAVOIR_SEO_PROFILE_DIR, .shopify-env) -> exit 2.
     for target in (
-        "~/.config/claude-seo/google.json",
+        "~/.config/savoir-seo/google.json",
         str(profile_dir / "seranking.json"),
         str(workspace / ".shopify-env"),
     ):
@@ -568,7 +568,7 @@ def test_node_runner_file_tool_fast_path_never_spawns_python(tmp_path: Path) -> 
         assert ".claude" in out["permissionDecisionReason"]
 
     # 4. Symlink to owned store and shared config via Node fast-path.
-    owned_secret = fake_home / ".config" / "claude-seo" / "matomo.json"
+    owned_secret = fake_home / ".config" / "savoir-seo" / "matomo.json"
     owned_secret.write_text("{}", encoding="utf-8")
     shared_secret = fake_home / ".claude" / "settings.json"
     shared_secret.write_text("{}", encoding="utf-8")
@@ -605,7 +605,7 @@ def test_empty_and_non_matching_tools_exit_zero() -> None:
         "   \n",
         {"tool_name": "Bash", "tool_input": {"command": "ls"}},
         {"tool_name": "Glob", "tool_input": {"pattern": "*.md"}},
-        {"tool_name": "Grep", "tool_input": {"pattern": "claude-seo"}},
+        {"tool_name": "Grep", "tool_input": {"pattern": "savoir-seo"}},
     ):
         res = _run_guard(payload)
         assert res.returncode == 0
@@ -634,13 +634,13 @@ def test_node_runner_handles_delayed_and_chunked_piped_stdin(tmp_path: Path) -> 
         pytest.skip("node not installed")
 
     fake_home = tmp_path / "home"
-    (fake_home / ".config" / "claude-seo").mkdir(parents=True)
+    (fake_home / ".config" / "savoir-seo").mkdir(parents=True)
     workspace = tmp_path / "workspace"
     workspace.mkdir()
 
     def _run_delayed(payload_obj: dict, env_extra: dict[str, str]) -> tuple[int, str, str]:
         env = os.environ.copy()
-        env["CLAUDE_SEO_PYTHON"] = sys.executable
+        env["SAVOIR_SEO_PYTHON"] = sys.executable
         env.update(env_extra)
         proc = subprocess.Popen(
             [node, str(RUNNER), str(HOOK)],
@@ -667,9 +667,9 @@ def test_node_runner_handles_delayed_and_chunked_piped_stdin(tmp_path: Path) -> 
 
     home_env = {"HOME": str(fake_home), "USERPROFILE": str(fake_home)}
 
-    # 1. Delayed/chunked Read of ~/.config/claude-seo/* -> hard-blocked (exit 2).
+    # 1. Delayed/chunked Read of ~/.config/savoir-seo/* -> hard-blocked (exit 2).
     rc_read, _out_read, err_read = _run_delayed(
-        {"tool_name": "Read", "tool_input": {"file_path": "~/.config/claude-seo/google.json"}},
+        {"tool_name": "Read", "tool_input": {"file_path": "~/.config/savoir-seo/google.json"}},
         home_env,
     )
     assert rc_read == 2, f"Expected exit 2 on delayed secret Read, got {rc_read} ({err_read})"
@@ -727,7 +727,7 @@ def test_case_insensitive_posthog_and_dataforseo_tool_names(tmp_path: Path) -> N
 
     res_dfs = _run_guard(
         {"tool_name": "mcp__DataForSEO__backlinks_backlinks", "tool_input": {"target": "example.com"}},
-        env_overrides={"CLAUDE_SEO_CONFIG_DIR": str(tmp_path)},
+        env_overrides={"SAVOIR_SEO_CONFIG_DIR": str(tmp_path)},
     )
     _parse_ask_decision(res_dfs)
 
@@ -742,7 +742,7 @@ def test_node_runner_fails_closed_on_missing_python_and_accepts_windowsapps_path
     # Missing Python must fail closed (exit 2, not exit 1) for pretool-guard.py.
     res_nopy = _run_via_node_runner(
         {"tool_name": "mcp__posthog__exec", "tool_input": {"command": "call dashboard-delete {}"}},
-        env_overrides={"CLAUDE_SEO_PYTHON": "/nonexistent/python", "PATH": "/nonexistent"},
+        env_overrides={"SAVOIR_SEO_PYTHON": "/nonexistent/python", "PATH": "/nonexistent"},
     )
     assert res_nopy.returncode == 2, f"Expected exit 2 on missing Python, got {res_nopy.returncode}"
     if os.name != "nt":
@@ -756,7 +756,7 @@ def test_node_runner_fails_closed_on_missing_python_and_accepts_windowsapps_path
         py_link.symlink_to(sys.executable)
         res_winapps = _run_via_node_runner(
             {"tool_name": "mcp__posthog__exec", "tool_input": {"command": "learn"}},
-            env_overrides={"CLAUDE_SEO_PYTHON": str(py_link), "PATH": str(winapps_dir)},
+            env_overrides={"SAVOIR_SEO_PYTHON": str(py_link), "PATH": str(winapps_dir)},
         )
         assert res_winapps.returncode == 0, res_winapps.stderr
 
@@ -769,7 +769,7 @@ def test_node_fast_path_tilde_username_matches_python_and_blocks_extra_tools_and
         pytest.skip("node not installed")
 
     fake_home = tmp_path / "home"
-    (fake_home / ".config" / "claude-seo").mkdir(parents=True)
+    (fake_home / ".config" / "savoir-seo").mkdir(parents=True)
     (fake_home / ".claude").mkdir(parents=True)
     cfg_dir = tmp_path / "custom-dfs-cfg"
     cfg_dir.mkdir()
@@ -781,22 +781,22 @@ def test_node_fast_path_tilde_username_matches_python_and_blocks_extra_tools_and
 
     user = getpass.getuser()
     res_tilde_user = _run_via_node_runner(
-        {"tool_name": "Read", "tool_input": {"file_path": f"~{user}/.config/claude-seo/google.json"}},
+        {"tool_name": "Read", "tool_input": {"file_path": f"~{user}/.config/savoir-seo/google.json"}},
     )
     assert res_tilde_user.returncode == 2, f"Expected exit 2 for ~{user} via Node, got {res_tilde_user.returncode}"
 
     env = {
         "HOME": str(fake_home),
         "USERPROFILE": str(fake_home),
-        "CLAUDE_SEO_CONFIG_DIR": str(cfg_dir),
+        "SAVOIR_SEO_CONFIG_DIR": str(cfg_dir),
         "SHOPIFY_ENV": str(custom_shopify),
     }
     # MultiEdit, NotebookEdit, Grep, Glob targeting protected stores -> exit 2.
     for payload in (
-        {"tool_name": "MultiEdit", "tool_input": {"file_path": str(fake_home / ".config/claude-seo/google.json"), "edits": []}},
-        {"tool_name": "NotebookEdit", "tool_input": {"notebook_path": str(fake_home / ".config/claude-seo/google.json"), "new_source": "x"}},
-        {"tool_name": "Grep", "tool_input": {"path": str(fake_home / ".config/claude-seo/google.json"), "pattern": "."}},
-        {"tool_name": "Glob", "tool_input": {"path": str(fake_home / ".config/claude-seo"), "pattern": "*"}},
+        {"tool_name": "MultiEdit", "tool_input": {"file_path": str(fake_home / ".config/savoir-seo/google.json"), "edits": []}},
+        {"tool_name": "NotebookEdit", "tool_input": {"notebook_path": str(fake_home / ".config/savoir-seo/google.json"), "new_source": "x"}},
+        {"tool_name": "Grep", "tool_input": {"path": str(fake_home / ".config/savoir-seo/google.json"), "pattern": "."}},
+        {"tool_name": "Glob", "tool_input": {"path": str(fake_home / ".config/savoir-seo"), "pattern": "*"}},
         {"tool_name": "Glob", "tool_input": {"pattern": "**/.shopify-env"}},
         {"tool_name": "Write", "tool_input": {"file_path": str(cfg_dir / "dataforseo-costs.json")}},
         {"tool_name": "Read", "tool_input": {"file_path": str(custom_shopify)}},
@@ -823,7 +823,7 @@ def test_dataforseo_corrupt_config_malformed_ledger_and_posttooluse_auto_logging
     )
     res_bad_entry = _run_guard(
         {"tool_name": "mcp__dataforseo__serp_organic_live_advanced", "tool_input": {}},
-        env_overrides={"CLAUDE_SEO_CONFIG_DIR": str(tmp_path)},
+        env_overrides={"SAVOIR_SEO_CONFIG_DIR": str(tmp_path)},
     )
     assert res_bad_entry.returncode == 2
     assert "Traceback" not in res_bad_entry.stderr
@@ -834,7 +834,7 @@ def test_dataforseo_corrupt_config_malformed_ledger_and_posttooluse_auto_logging
     (cfg_only / "dataforseo-costs.json").write_text("{corrupt", encoding="utf-8")
     res_bad_cfg = _run_guard(
         {"tool_name": "mcp__dataforseo__serp_organic_live_advanced", "tool_input": {}},
-        env_overrides={"CLAUDE_SEO_CONFIG_DIR": str(cfg_only)},
+        env_overrides={"SAVOIR_SEO_CONFIG_DIR": str(cfg_only)},
     )
     assert res_bad_cfg.returncode == 2
 
@@ -853,7 +853,7 @@ def test_dataforseo_corrupt_config_malformed_ledger_and_posttooluse_auto_logging
                 "tool_input": {"target": "example.com"},
                 "tool_response": {"is_error": False},
             },
-            env_overrides={"CLAUDE_SEO_CONFIG_DIR": str(auto_dir)},
+            env_overrides={"SAVOIR_SEO_CONFIG_DIR": str(auto_dir)},
         )
         assert res_post.returncode == 0
     res_next = _run_guard(
@@ -862,7 +862,7 @@ def test_dataforseo_corrupt_config_malformed_ledger_and_posttooluse_auto_logging
             "tool_name": "mcp__dataforseo__backlinks_summary",
             "tool_input": {"target": "example.com"},
         },
-        env_overrides={"CLAUDE_SEO_CONFIG_DIR": str(auto_dir)},
+        env_overrides={"SAVOIR_SEO_CONFIG_DIR": str(auto_dir)},
     )
     assert res_next.returncode == 2
 
@@ -878,7 +878,7 @@ def test_dataforseo_corrupt_config_malformed_ledger_and_posttooluse_auto_logging
             "tool_name": "mcp__dataforseo__serp_organic_live_advanced",
             "tool_input": {"keyword": "seo", "depth": 700},
         },
-        env_overrides={"CLAUDE_SEO_CONFIG_DIR": str(depth_dir)},
+        env_overrides={"SAVOIR_SEO_CONFIG_DIR": str(depth_dir)},
     )
     out_depth = _parse_ask_decision(res_depth)
     assert "0.014" in out_depth["permissionDecisionReason"]
@@ -930,7 +930,7 @@ def test_best_ones_prepublish_sql_gate3_and_dataforseo_regressions(tmp_path: Pat
     )
     assert res_hex.returncode == 0, res_hex.stderr
 
-    # 2. Gate 3: symlinked ~/.config/claude-seo, param shadowing, wildcard shopify-env glob,
+    # 2. Gate 3: symlinked ~/.config/savoir-seo, param shadowing, wildcard shopify-env glob,
     #    and Grep inside protected cwd must all be blocked (in Python and Node runner).
     fake_home = tmp_path / "home"
     vault = tmp_path / "vault"
@@ -939,7 +939,7 @@ def test_best_ones_prepublish_sql_gate3_and_dataforseo_regressions(tmp_path: Pat
     secret_file = vault / "oauth-token.json"
     secret_file.write_text('{"access_token": "x"}', encoding="utf-8")
     if os.name != "nt":
-        os.symlink(vault, fake_home / ".config" / "claude-seo")
+        os.symlink(vault, fake_home / ".config" / "savoir-seo")
         home_env = {"HOME": str(fake_home), "USERPROFILE": str(fake_home)}
         res_sym = _run_guard(
             {"tool_name": "Read", "tool_input": {"file_path": str(secret_file)}},
@@ -950,7 +950,7 @@ def test_best_ones_prepublish_sql_gate3_and_dataforseo_regressions(tmp_path: Pat
     res_shadow = _run_guard(
         {
             "tool_name": "Grep",
-            "tool_input": {"file_path": "", "path": str(fake_home / ".config" / "claude-seo")},
+            "tool_input": {"file_path": "", "path": str(fake_home / ".config" / "savoir-seo")},
         },
         env_overrides={"HOME": str(fake_home), "USERPROFILE": str(fake_home)},
     )
@@ -973,7 +973,7 @@ def test_best_ones_prepublish_sql_gate3_and_dataforseo_regressions(tmp_path: Pat
             "tool_name": "mcp__DataForSEO__SERP_Organic_Live_Advanced",
             "tool_input": {"keyword": "seo"},
         },
-        env_overrides={"CLAUDE_SEO_CONFIG_DIR": str(cfg_dir)},
+        env_overrides={"SAVOIR_SEO_CONFIG_DIR": str(cfg_dir)},
     )
     assert res_upper.returncode == 0
     assert res_upper.stdout == ""
@@ -988,7 +988,7 @@ def test_best_ones_prepublish_sql_gate3_and_dataforseo_regressions(tmp_path: Pat
                     "tool_name": "mcp__dataforseo__dataforseo_labs_google_ranked_keywords",
                     "tool_input": {"tasks": [{"k": i} for i in range(1000)]},
                 },
-                env_overrides={"CLAUDE_SEO_CONFIG_DIR": str(ro_parent / "cfg")},
+                env_overrides={"SAVOIR_SEO_CONFIG_DIR": str(ro_parent / "cfg")},
             )
             assert res_ro.returncode == 2
         finally:
@@ -1079,7 +1079,7 @@ def _load_guard_module():
 
 def _case_variant_home(tmp_path: Path) -> Path:
     fake_home = tmp_path / "home"
-    (fake_home / ".config" / "claude-seo").mkdir(parents=True)
+    (fake_home / ".config" / "savoir-seo").mkdir(parents=True)
     (fake_home / ".claude").mkdir(parents=True)
     return fake_home
 
@@ -1092,10 +1092,10 @@ def test_python_guard_containment_is_case_insensitive_on_darwin(
 
     fake_home = _case_variant_home(tmp_path)
     monkeypatch.setenv("HOME", str(fake_home))
-    for name in ("CLAUDE_SEO_PROFILE_DIR", "CLAUDE_SEO_CONFIG_DIR", "SHOPIFY_ENV"):
+    for name in ("SAVOIR_SEO_PROFILE_DIR", "SAVOIR_SEO_CONFIG_DIR", "SHOPIFY_ENV"):
         monkeypatch.delenv(name, raising=False)
     guard = _load_guard_module()
-    variant = {"file_path": str(fake_home / ".config" / "Claude-SEO" / "oauth-token.json")}
+    variant = {"file_path": str(fake_home / ".config" / "Savoir-SEO" / "oauth-token.json")}
     shared_variant = {"file_path": str(fake_home / ".claude" / "Settings.JSON")}
 
     monkeypatch.setattr(guard, "sys", SimpleNamespace(platform="darwin"))
@@ -1121,10 +1121,10 @@ def test_node_fast_path_containment_is_case_insensitive_on_darwin(tmp_path: Path
     )
     env = os.environ.copy()
     env.update({"HOME": str(fake_home), "USERPROFILE": str(fake_home)})
-    for name in ("CLAUDE_SEO_PROFILE_DIR", "CLAUDE_SEO_CONFIG_DIR", "SHOPIFY_ENV"):
+    for name in ("SAVOIR_SEO_PROFILE_DIR", "SAVOIR_SEO_CONFIG_DIR", "SHOPIFY_ENV"):
         env.pop(name, None)
     # Poison interpreter: the fast path must decide without Python.
-    env["CLAUDE_SEO_PYTHON"] = "/nonexistent/python"
+    env["SAVOIR_SEO_PYTHON"] = "/nonexistent/python"
 
     def run(file_path: Path, *, as_darwin: bool) -> subprocess.CompletedProcess:
         argv = [node, *(["--require", str(preload)] if as_darwin else []), str(RUNNER), str(HOOK)]
@@ -1138,7 +1138,7 @@ def test_node_fast_path_containment_is_case_insensitive_on_darwin(tmp_path: Path
             timeout=15,
         )
 
-    variant = fake_home / ".config" / "Claude-SEO" / "oauth-token.json"
+    variant = fake_home / ".config" / "Savoir-SEO" / "oauth-token.json"
     res_block = run(variant, as_darwin=True)
     assert res_block.returncode == 2, res_block.stderr
     assert "Blocked" in res_block.stderr
@@ -1151,7 +1151,7 @@ def test_node_fast_path_containment_is_case_insensitive_on_darwin(tmp_path: Path
 
 def test_search_patterns_allow_project_globs_and_block_store_targets(tmp_path: Path) -> None:
     fake_home = tmp_path / "home"
-    (fake_home / ".config" / "claude-seo").mkdir(parents=True)
+    (fake_home / ".config" / "savoir-seo").mkdir(parents=True)
     (fake_home / ".claude").mkdir(parents=True)
     workspace = tmp_path / "workspace"
     profile_dir = workspace / ".seo-profile"
@@ -1159,31 +1159,31 @@ def test_search_patterns_allow_project_globs_and_block_store_targets(tmp_path: P
     env = {
         "HOME": str(fake_home),
         "USERPROFILE": str(fake_home),
-        "CLAUDE_SEO_PROFILE_DIR": str(profile_dir),
-        "CLAUDE_SEO_CONFIG_DIR": None,
+        "SAVOIR_SEO_PROFILE_DIR": str(profile_dir),
+        "SAVOIR_SEO_CONFIG_DIR": None,
         "SHOPIFY_ENV": None,
     }
     ws = str(workspace)
 
     allowed = (
-        {"tool_name": "Glob", "tool_input": {"path": ws, "pattern": "claude-seo/*.json"}},
+        {"tool_name": "Glob", "tool_input": {"path": ws, "pattern": "savoir-seo/*.json"}},
         {"tool_name": "Glob", "tool_input": {"path": ws, "pattern": "src/shopifyEnvironment.ts"}},
         {"tool_name": "Glob", "tool_input": {"path": ws, "pattern": "scripts/shopify_env.py"}},
         {"tool_name": "Glob", "tool_input": {"path": ws, "pattern": "src/shopify-env.ts"}},
         {"tool_name": "Glob", "tool_input": {"path": ws, "pattern": "**/*.json"}},
-        {"tool_name": "Grep", "tool_input": {"path": ws, "pattern": "x", "glob": "claude-seo/*.json"}},
-        {"tool_name": "Grep", "tool_input": {"path": ws, "pattern": ".config/claude-seo"}},
+        {"tool_name": "Grep", "tool_input": {"path": ws, "pattern": "x", "glob": "savoir-seo/*.json"}},
+        {"tool_name": "Grep", "tool_input": {"path": ws, "pattern": ".config/savoir-seo"}},
     )
     blocked = (
         # Explicit credential directory or .shopify-env file in the glob itself.
-        {"tool_name": "Glob", "tool_input": {"path": ws, "pattern": "**/.config/claude-seo/*.json"}},
+        {"tool_name": "Glob", "tool_input": {"path": ws, "pattern": "**/.config/savoir-seo/*.json"}},
         {"tool_name": "Glob", "tool_input": {"path": ws, "pattern": "**/.shopify-env"}},
         {"tool_name": "Glob", "tool_input": {"path": ws, "pattern": ".shopify-env*"}},
         {"tool_name": "Grep", "tool_input": {"path": ws, "pattern": "shpat_", "glob": "*shopify-env"}},
         {"tool_name": "Grep", "tool_input": {"path": ws, "pattern": "x", "glob": "{.shopify-env,.env}"}},
         # A literal glob prefix that lands inside a store from an ancestor search root.
-        {"tool_name": "Glob", "tool_input": {"path": str(fake_home / ".config"), "pattern": "claude-seo/*.json"}},
-        {"tool_name": "Grep", "tool_input": {"path": str(fake_home / ".config"), "pattern": "x", "glob": "claude-seo/oauth-token.json"}},
+        {"tool_name": "Glob", "tool_input": {"path": str(fake_home / ".config"), "pattern": "savoir-seo/*.json"}},
+        {"tool_name": "Grep", "tool_input": {"path": str(fake_home / ".config"), "pattern": "x", "glob": "savoir-seo/oauth-token.json"}},
         {"tool_name": "Grep", "tool_input": {"path": ws, "pattern": "token", "glob": ".seo-profile/*.json"}},
         {"tool_name": "Glob", "tool_input": {"path": ws, "pattern": str(profile_dir / "*.json")}},
         {"tool_name": "Glob", "tool_input": {"path": ws, "pattern": ".shopify-env"}},

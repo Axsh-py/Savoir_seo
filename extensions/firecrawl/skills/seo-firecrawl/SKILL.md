@@ -11,11 +11,11 @@ license: MIT
 compatibility: "Requires Firecrawl MCP server"
 metadata:
   author: AgriciDaniel
-  version: "2.7.1"
+  version: "1.0.0"
   category: seo
 ---
 
-# Firecrawl Extension for Claude SEO
+# Firecrawl Extension for Savoir SEO
 
 This skill requires the Firecrawl extension to be installed:
 ```bash

@@ -1,4 +1,4 @@
-# Claude SEO - Ahrefs extension installer (Windows / PowerShell).
+# Savoir SEO - Ahrefs extension installer (Windows / PowerShell).
 # Mirrors extensions/ahrefs/install.sh.
 [CmdletBinding()]
 param()
@@ -22,10 +22,10 @@ $SkillDir = Join-Path $HOME ".claude/skills"
 $McpConfigJson = Join-Path $HOME ".claude.json"
 
 if (-not (Test-Path (Join-Path $SkillDir "seo"))) {
-    Write-Host "Install claude-seo first:"
-    Write-Host "  git clone --depth 1 --branch v2.7.1 https://github.com/AgriciDaniel/claude-seo.git"
-    Write-Host "  powershell -ExecutionPolicy Bypass -File claude-seo\install.ps1"
-    throw "claude-seo base plugin not installed."
+    Write-Host "Install savoir-seo first:"
+    Write-Host "    Unpack the Savoir SEO package (savoir-seo-<version>.zip) and run its install.ps1"
+    Write-Host "  powershell -ExecutionPolicy Bypass -File savoir-seo\install.ps1"
+    throw "savoir-seo base plugin not installed."
 }
 
 $Token = Read-Host "Ahrefs API token" -AsSecureString
@@ -36,7 +36,7 @@ $SourceDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $SkillTarget = Join-Path $SkillDir "seo-ahrefs"
 New-Item -ItemType Directory -Path $SkillTarget -Force | Out-Null
 $skillRaw = [System.IO.File]::ReadAllText((Join-Path $SourceDir "skills/seo-ahrefs/SKILL.md"))
-$skillRewritten = $skillRaw.Replace('"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo"', '"$HOME/.claude/skills/seo/scripts/claude-seo"')
+$skillRewritten = $skillRaw.Replace('"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo"', '"$HOME/.claude/skills/seo/scripts/savoir-seo"')
 [System.IO.File]::WriteAllText((Join-Path $SkillTarget "SKILL.md"), $skillRewritten, (New-Object System.Text.UTF8Encoding $false))
 Write-Host "[OK] Installed skill: $SkillTarget"
 

@@ -5,7 +5,7 @@ directory (``marketplace_sync_bin_directory_not_allowed``). The launcher
 therefore lives in ``scripts/`` beside ``runtime.py``, and every skill, agent,
 and doc invokes it through the documented plugin-relative variable:
 
-    "${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run <script.py>
+    "${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run <script.py>
 
 Claude Code substitutes ``${CLAUDE_PLUGIN_ROOT}`` in skill body content and in
 ``allowed-tools`` Bash rules, and exports it to hook processes. The quoting
@@ -23,14 +23,14 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-LAUNCHER = ROOT / "scripts" / "claude-seo"
-CANONICAL = '"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo"'
-MANUAL = '"$HOME/.claude/skills/seo/scripts/claude-seo"'
+LAUNCHER = ROOT / "scripts" / "savoir-seo"
+CANONICAL = '"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo"'
+MANUAL = '"$HOME/.claude/skills/seo/scripts/savoir-seo"'
 
-# A bare invocation is ``claude-seo run`` with nothing in front of it. The
-# repository-relative form ``./scripts/claude-seo run`` and the canonical form
+# A bare invocation is ``savoir-seo run`` with nothing in front of it. The
+# repository-relative form ``./scripts/savoir-seo run`` and the canonical form
 # (which puts a closing quote between the name and the subcommand) do not match.
-BARE_INVOCATION = re.compile(r"(?<![A-Za-z0-9_/])claude-seo (?:run|setup|doctor)\b")
+BARE_INVOCATION = re.compile(r"(?<![A-Za-z0-9_/])savoir-seo (?:run|setup|doctor)\b")
 
 # CHANGELOG.md records the historical bare form in released entries and must
 # keep reading as written.
@@ -100,20 +100,20 @@ def test_instruction_files_use_the_canonical_plugin_root_form() -> None:
 
 def test_installers_reference_the_scripts_launcher() -> None:
     unix = (ROOT / "install.sh").read_text(encoding="utf-8")
-    assert 'cp "${TEMP_DIR}/claude-seo/scripts/claude-seo" "${SKILL_DIR}/scripts/claude-seo"' in unix
-    assert 'chmod +x "${SKILL_DIR}/scripts/claude-seo"' in unix
-    assert '"${SKILL_DIR}/scripts/claude-seo" setup' in unix
+    assert 'cp "${TEMP_DIR}/savoir-seo/scripts/savoir-seo" "${SKILL_DIR}/scripts/savoir-seo"' in unix
+    assert 'chmod +x "${SKILL_DIR}/scripts/savoir-seo"' in unix
+    assert '"${SKILL_DIR}/scripts/savoir-seo" setup' in unix
     for subcommand in ("run", "setup", "doctor"):
         assert f"s#{CANONICAL} {subcommand}#{MANUAL} {subcommand}#g" in unix
-    assert "bin/claude-seo" not in unix
+    assert "bin/savoir-seo" not in unix
 
     windows = (ROOT / "install.ps1").read_text(encoding="utf-8")
-    assert "Join-Path $ScriptsPath 'claude-seo'" in windows
+    assert "Join-Path $ScriptsPath 'savoir-seo'" in windows
     assert "Join-Path $SkillDir 'scripts'" in windows
     for subcommand in ("run", "setup", "doctor"):
         assert f"'{CANONICAL} {subcommand}'" in windows
         assert f"'{MANUAL} {subcommand}'" in windows
-    assert "bin/claude-seo" not in windows
+    assert "bin/savoir-seo" not in windows
 
 
 @pytest.mark.skipif(
@@ -136,4 +136,4 @@ def test_launcher_runs_without_network_or_managed_runtime() -> None:
     )
     assert result.returncode == 0, result.stderr
     plain = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout)
-    assert "usage: claude-seo doctor" in plain
+    assert "usage: savoir-seo doctor" in plain

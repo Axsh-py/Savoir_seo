@@ -168,7 +168,7 @@ def test_google_auth_write_private_json_applies_windows_sid_acl_before_replace(t
         return real_replace(src, dst)
 
     monkeypatch.setattr(google_auth.os, "name", "nt")
-    monkeypatch.delenv("CLAUDE_SEO_WIN_SID", raising=False)
+    monkeypatch.delenv("SAVOIR_SEO_WIN_SID", raising=False)
     monkeypatch.setattr(google_auth.subprocess, "run", fake_run)
     monkeypatch.setattr(google_auth.os, "replace", spy_replace)
 
@@ -283,7 +283,7 @@ def test_extension_auth_status_scripts_never_echo_keys(tmp_path, monkeypatch, ca
     secret_env = "SUPER_SECRET_ENV_KEY_98765"
     secret_cfg = "SUPER_SECRET_CFG_KEY_12345"
 
-    monkeypatch.setenv("CLAUDE_SEO_PROFILE_DIR", str(tmp_path))
+    monkeypatch.setenv("SAVOIR_SEO_PROFILE_DIR", str(tmp_path))
     monkeypatch.delenv(env_var, raising=False)
 
     # 1. Unconfigured
@@ -319,7 +319,7 @@ def test_extension_auth_status_scripts_never_echo_keys(tmp_path, monkeypatch, ca
 def test_extension_auth_rejects_relative_profile_dir(monkeypatch, rel_script, mod_name):
     mod = _load_module(mod_name, rel_script)
     for bad in ("rel_profile", "./local-creds", "~root/creds"):
-        monkeypatch.setenv("CLAUDE_SEO_PROFILE_DIR", bad)
+        monkeypatch.setenv("SAVOIR_SEO_PROFILE_DIR", bad)
         with pytest.raises(ValueError):
             mod.get_config_path()
 
@@ -522,7 +522,7 @@ def test_extension_installers_enforce_node_22_and_no_pipe_to_shell_hints(rel):
 def test_runtime_resolves_profound_and_seranking_in_plugin_and_manual_layouts(
     tmp_path: Path, ext: str, skill_dir: str, script_name: str
 ) -> None:
-    runtime = _load_module("claude_seo_runtime_c3", "scripts/runtime.py")
+    runtime = _load_module("savoir_seo_runtime_c3", "scripts/runtime.py")
     assert runtime.MANUAL_EXTENSION_SKILLS[ext] == skill_dir
 
     # 1. Plugin layout (real repository root)
@@ -563,12 +563,12 @@ def test_profound_and_seranking_install_sh_support_plugin_and_manual_modes(
     #    with no runtime.
     plugin_home = tmp_path / f"plugin_home_{ext}"
     plugin_home.mkdir()
-    cache = plugin_home / ".claude" / "plugins" / "cache" / "some-marketplace" / "claude-seo"
+    cache = plugin_home / ".claude" / "plugins" / "cache" / "some-marketplace" / "savoir-seo"
     for version in ("2.9.0", "2.10.0"):
         (cache / version / "skills" / "seo").mkdir(parents=True)
     env_plugin = os.environ.copy()
     env_plugin["HOME"] = str(plugin_home)
-    env_plugin.pop("CLAUDE_SEO_PROFILE_DIR", None)
+    env_plugin.pop("SAVOIR_SEO_PROFILE_DIR", None)
     env_plugin.pop("CLAUDE_PLUGIN_ROOT", None)
 
     res_plugin = subprocess.run(
@@ -580,7 +580,7 @@ def test_profound_and_seranking_install_sh_support_plugin_and_manual_modes(
         timeout=30,
     )
     assert res_plugin.returncode == 0, res_plugin.stdout + res_plugin.stderr
-    cfg_plugin = plugin_home / ".config" / "claude-seo" / cfg_file
+    cfg_plugin = plugin_home / ".config" / "savoir-seo" / cfg_file
     assert cfg_plugin.is_file()
     assert stat.S_IMODE(cfg_plugin.stat().st_mode) == 0o600
     assert json.loads(cfg_plugin.read_text(encoding="utf-8"))[env_key] == f"test-{ext}-plugin-key"
@@ -588,7 +588,7 @@ def test_profound_and_seranking_install_sh_support_plugin_and_manual_modes(
     assert plugin_skill.is_file()
     plugin_skill_text = plugin_skill.read_text(encoding="utf-8")
     assert "${CLAUDE_PLUGIN_ROOT}" not in plugin_skill_text
-    assert f'"{cache / "2.10.0"}/scripts/claude-seo"' in plugin_skill_text
+    assert f'"{cache / "2.10.0"}/scripts/savoir-seo"' in plugin_skill_text
     assert str(ROOT) not in plugin_skill_text
     plugin_scripts = plugin_home / ".claude" / "skills" / skill_dir / "scripts"
     assert (plugin_scripts / auth_script).is_file()
@@ -599,7 +599,7 @@ def test_profound_and_seranking_install_sh_support_plugin_and_manual_modes(
     (manual_home / ".claude" / "skills" / "seo").mkdir(parents=True)
     env_manual = os.environ.copy()
     env_manual["HOME"] = str(manual_home)
-    env_manual.pop("CLAUDE_SEO_PROFILE_DIR", None)
+    env_manual.pop("SAVOIR_SEO_PROFILE_DIR", None)
     env_manual.pop("CLAUDE_PLUGIN_ROOT", None)
 
     res_manual = subprocess.run(
@@ -616,7 +616,7 @@ def test_profound_and_seranking_install_sh_support_plugin_and_manual_modes(
     assert installed_skill.is_file()
     skill_text = installed_skill.read_text(encoding="utf-8")
     assert "${CLAUDE_PLUGIN_ROOT}" not in skill_text
-    assert '"$HOME/.claude/skills/seo/scripts/claude-seo"' in skill_text
+    assert '"$HOME/.claude/skills/seo/scripts/savoir-seo"' in skill_text
 
     manual_auth = manual_home / ".claude" / "skills" / skill_dir / "scripts" / auth_script
     ext_auth = manual_home / ".claude" / "skills" / "seo" / "extensions" / ext / "scripts" / auth_script
@@ -625,7 +625,7 @@ def test_profound_and_seranking_install_sh_support_plugin_and_manual_modes(
     assert manual_auth.with_name(auth_script.replace("_auth.py", "_api.py")).is_file()
     assert ext_auth.with_name(auth_script.replace("_auth.py", "_api.py")).is_file()
 
-    cfg_manual = manual_home / ".config" / "claude-seo" / cfg_file
+    cfg_manual = manual_home / ".config" / "savoir-seo" / cfg_file
     assert cfg_manual.is_file()
     assert json.loads(cfg_manual.read_text(encoding="utf-8"))[env_key] == f"test-{ext}-manual-key"
 
@@ -643,10 +643,10 @@ def test_profound_and_seranking_install_ps1_support_plugin_rewrite_and_auth_copy
     text = (ROOT / "extensions" / ext / "install.ps1").read_text(encoding="utf-8")
     assert '$InstallMode = "plugin"' in text
     assert '$InstallMode = "manual"' in text
-    assert '"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo"' in text
-    assert '"$HOME/.claude/skills/seo/scripts/claude-seo"' in text
+    assert '"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo"' in text
+    assert '"$HOME/.claude/skills/seo/scripts/savoir-seo"' in text
     assert "$PluginLauncher" in text
-    assert '"/scripts/claude-seo"' in text
+    assert '"/scripts/savoir-seo"' in text
     assert f"scripts/{auth_script}" in text
     assert f"seo/extensions/{ext}/scripts" in text
     assert skill_dir in text
@@ -677,7 +677,7 @@ def test_extension_uninstall_sh_removes_config_json_and_legacy_settings(
     skill_path.mkdir(parents=True)
     (skill_path / "SKILL.md").write_text("# skill\n", encoding="utf-8")
 
-    config_dir = fake_home / ".config" / "claude-seo"
+    config_dir = fake_home / ".config" / "savoir-seo"
     config_dir.mkdir(parents=True)
     cfg_path = config_dir / cfg_file
     cfg_path.write_text(json.dumps({legacy_keys[0]: "secret"}), encoding="utf-8")
@@ -689,7 +689,7 @@ def test_extension_uninstall_sh_removes_config_json_and_legacy_settings(
 
     env = os.environ.copy()
     env["HOME"] = str(fake_home)
-    env.pop("CLAUDE_SEO_PROFILE_DIR", None)
+    env.pop("SAVOIR_SEO_PROFILE_DIR", None)
 
     res = subprocess.run(["bash", str(uninstaller)], capture_output=True, text=True, env=env, timeout=30)
     assert res.returncode == 0, res.stdout + res.stderr
@@ -700,12 +700,12 @@ def test_extension_uninstall_sh_removes_config_json_and_legacy_settings(
         assert k not in updated_settings.get("env", {})
     assert updated_settings["env"]["UNRELATED_KEY"] == "keep-me"
 
-    # Also verify CLAUDE_SEO_PROFILE_DIR override is respected
+    # Also verify SAVOIR_SEO_PROFILE_DIR override is respected
     custom_dir = tmp_path / f"custom_profile_{ext}"
     custom_dir.mkdir()
     custom_cfg = custom_dir / cfg_file
     custom_cfg.write_text(json.dumps({legacy_keys[0]: "secret2"}), encoding="utf-8")
-    env["CLAUDE_SEO_PROFILE_DIR"] = str(custom_dir)
+    env["SAVOIR_SEO_PROFILE_DIR"] = str(custom_dir)
     res2 = subprocess.run(["bash", str(uninstaller)], capture_output=True, text=True, env=env, timeout=30)
     assert res2.returncode == 0, res2.stdout + res2.stderr
     assert not custom_cfg.exists()

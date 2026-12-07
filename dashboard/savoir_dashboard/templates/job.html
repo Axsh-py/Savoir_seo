@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Audit job {{ job.id }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/">Websites</a> / <a href="/projects/{{ project.id }}">{{ project.name }}</a> / Job {{ job.id }}</div>
+<h1>Audit job {{ job.id }}</h1>
+<div class="card" data-job-poll="/api/projects/{{ project.id }}/jobs/{{ job.id }}" data-status="{{ job.status }}">
+  <p class="flush"><span class="pill st-{{ job.status }}" data-status>{{ job.status }}</span> · stage <b data-stage>{{ job.stage }}</b></p>
+  <div class="progress"><div data-width="{{ job.progress }}"></div></div>
+  <p class="small" data-message>{{ job.message }}</p>
+  {% if job.status in ("queued", "running") %}
+  <form method="post" action="/projects/{{ project.id }}/jobs/{{ job.id }}/cancel" data-confirm="Cancel this job?"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary" type="submit">Cancel</button></form>
+  {% endif %}
+  {% if run and job.status == "succeeded" %}<p><a class="btn" href="/projects/{{ project.id }}/runs/{{ run.id }}">Open findings</a></p>{% endif %}
+  {% if job.status == "failed" %}<div class="alert bad">This audit failed: {{ job.message }}</div>{% endif %}
+</div>
+<h2>Events</h2>
+<table><tr><th>Time</th><th>Level</th><th>Message</th></tr>
+{% for e in events %}<tr><td class="nowrap small">{{ e.ts|ts }}</td><td>{{ e.level }}</td><td class="small">{{ e.message }}</td></tr>{% endfor %}
+</table>
+{% endblock %}

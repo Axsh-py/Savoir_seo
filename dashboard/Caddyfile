@@ -1,0 +1,10 @@
+# HTTPS termination for the Savoir SEO dashboard. Caddy obtains and renews the
+# certificate for SAVOIR_SEO_DOMAIN automatically (ports 80/443 must reach this host).
+{$SAVOIR_SEO_DOMAIN} {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	request_body {
+		max_size 2MB
+	}
+	reverse_proxy web:8080
+}

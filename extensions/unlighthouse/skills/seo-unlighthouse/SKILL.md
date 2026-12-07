@@ -2,7 +2,7 @@
 name: seo-unlighthouse
 description: Multi-page Lighthouse audit via the MIT-licensed Unlighthouse CLI. Free-tier alternative to running PageSpeed against every URL on a site, no API quota burn, runs locally.
 metadata:
-  version: "2.7.1"
+  version: "1.0.0"
 compatibility: "Requires Node.js 22+ and the unlighthouse npm package. Run extensions/unlighthouse/install.sh to pre-warm."
 ---
 
@@ -28,7 +28,7 @@ and aggregate the results. Useful when:
 | `/seo unlighthouse <url> --device desktop` | Desktop form factor |
 | `/seo unlighthouse <url> --max-routes 50 --output-dir ./reports` | Cap + persist |
 
-All flags forward through `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run unlighthouse_run.py`, which handles
+All flags forward through `"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run unlighthouse_run.py`, which handles
 url_safety pre-flight and subprocess timeout management.
 
 ## Output handling
@@ -53,7 +53,7 @@ from the overall `--timeout` subprocess guard (default 600s).
 
 - For single-URL field data (CrUX), use `seo-google psi` / `seo-google crux`.
 - For LCP subpart decomposition on slow pages, use the
-  `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run lcp_subparts.py` workflow (Phase C).
+  `"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run lcp_subparts.py` workflow (Phase C).
 
 ## Security
 

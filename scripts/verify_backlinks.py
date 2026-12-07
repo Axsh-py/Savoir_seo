@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Backlink verification crawler for Claude SEO.
+Backlink verification crawler for Savoir SEO.
 
 Verifies whether known backlinks still exist by fetching source pages and
 checking if the target URL appears in their outbound links. Uses HTTP HEAD
@@ -82,7 +82,7 @@ def _head_check(url: str, timeout: int = 15) -> dict:
             url,
             timeout=timeout,
             allow_redirects=True,
-            headers={"User-Agent": "ClaudeSEO/1.8.0 BacklinkVerifier"},
+            headers={"User-Agent": "SavoirSEO/1.8.0 BacklinkVerifier"},
         )
         return {
             "status_code": resp.status_code,
@@ -410,7 +410,7 @@ def verify_backlinks(target_url: str, links: list, head_only: bool = False,
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Backlink verification crawler for Claude SEO"
+        description="Backlink verification crawler for Savoir SEO"
     )
     parser.add_argument(
         "--target",

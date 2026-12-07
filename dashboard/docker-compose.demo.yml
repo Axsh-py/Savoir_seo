@@ -1,0 +1,57 @@
+# Savoir SEO local demo: dashboard + worker + the bundled local test site, all in Docker.
+# Not for production (no HTTPS, local-target allowlist on). Production: docker-compose.yml.
+#
+#   docker compose -f docker-compose.demo.yml --env-file .env.demo up -d --build
+#
+# Dashboard: http://127.0.0.1:8080   Test site ("live" site with seeded defects): http://127.0.0.1:4810
+#
+# web and worker share the test site's network namespace, so http://127.0.0.1:4810 is the
+# same site for the browser, the auditor and the fix re-checks (its build bakes in that origin).
+name: savoir-seo-demo
+
+x-app: &app
+  image: savoir-seo:1.0.0
+  env_file: .env.demo
+  environment:
+    SAVOIR_SEO_COOKIE_SECURE: "false"
+    SAVOIR_SEO_ALLOW_LOCAL_TARGETS: "127.0.0.1:4810"
+  volumes:
+    - demo-data:/data
+  network_mode: "service:testsite"
+  depends_on: [testsite]
+  restart: unless-stopped
+
+services:
+  testsite:
+    image: savoir-seo:1.0.0
+    build:
+      context: ..
+      dockerfile: dashboard/Dockerfile
+    entrypoint: ["python", "-m", "savoir_dashboard.engine.preview", "--dir", "/site", "--host", "0.0.0.0", "--port", "4810"]
+    volumes:
+      - ../testsites/savoir-demo-rr/build/client:/site:ro
+    ports:
+      - "127.0.0.1:8080:8080"   # dashboard (web shares this network namespace)
+      - "127.0.0.1:4810:4810"   # test site
+    healthcheck:
+      disable: true
+    restart: unless-stopped
+
+  web:
+    <<: *app
+    command: ["serve"]
+
+  worker:
+    <<: *app
+    command: ["worker"]
+    healthcheck:
+      disable: true
+    volumes:
+      - demo-data:/data
+      # Standalone git repo of the test site (tools/make_testsite_repo.py); fix branches are pushed here.
+      - ${SAVOIR_DEMO_REPO:?set SAVOIR_DEMO_REPO}:/repos/savoir-demo-repo
+      # This machine's Claude Code login, read-only, for the AI fix agent (or set ANTHROPIC_API_KEY in .env.demo).
+      - ${CLAUDE_CREDENTIALS:?set CLAUDE_CREDENTIALS}:/home/savoir/.claude/.credentials.json:ro
+
+volumes:
+  demo-data:

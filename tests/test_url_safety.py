@@ -784,10 +784,10 @@ def test_proxy_hosts_is_empty_without_a_proxy(monkeypatch) -> None:
 
 def test_pin_dns_lets_the_exempt_proxy_host_resolve_to_loopback(monkeypatch) -> None:
     """The primitive lets an exempt proxy resolve to loopback only for an
-    endpoint admitted through CLAUDE_SEO_TRUSTED_PROXIES: that host on that
+    endpoint admitted through SAVOIR_SEO_TRUSTED_PROXIES: that host on that
     port. A plain set of hostnames exempts public proxies only, so nothing
     but _validated_proxy_hosts can put a loopback proxy past the pin."""
-    monkeypatch.setenv("CLAUDE_SEO_TRUSTED_PROXIES", "127.0.0.1:3128")
+    monkeypatch.setenv("SAVOIR_SEO_TRUSTED_PROXIES", "127.0.0.1:3128")
     original_getaddrinfo = socket.getaddrinfo
 
     def fake_getaddrinfo(host, port, *args, **kwargs):
@@ -970,15 +970,15 @@ def test_safe_requests_session_refuses_a_non_public_proxy(monkeypatch) -> None:
 
 
 # ---------------------------------------------------------------------------
-# CLAUDE_SEO_LOCAL_TARGETS: explicit, top-level-only local allowlist
+# SAVOIR_SEO_LOCAL_TARGETS: explicit, top-level-only local allowlist
 # ---------------------------------------------------------------------------
 
 
 @pytest.fixture(autouse=True)
 def _clear_local_targets(monkeypatch):
     """No test in this module inherits the developer's own allowlists."""
-    monkeypatch.delenv("CLAUDE_SEO_LOCAL_TARGETS", raising=False)
-    monkeypatch.delenv("CLAUDE_SEO_TRUSTED_PROXIES", raising=False)
+    monkeypatch.delenv("SAVOIR_SEO_LOCAL_TARGETS", raising=False)
+    monkeypatch.delenv("SAVOIR_SEO_TRUSTED_PROXIES", raising=False)
 
 
 @pytest.fixture(autouse=True)
@@ -999,7 +999,7 @@ def _loopback_resolver(host_ips: dict):
 
 def test_local_targets_unset_leaves_behaviour_unchanged(monkeypatch) -> None:
     """The default policy must be byte-for-byte what it was before the flag."""
-    monkeypatch.delenv("CLAUDE_SEO_LOCAL_TARGETS", raising=False)
+    monkeypatch.delenv("SAVOIR_SEO_LOCAL_TARGETS", raising=False)
     assert url_safety.validate_url("http://localhost:3000/") is False
     assert url_safety.validate_url("http://127.0.0.1:8080/") is False
     assert url_safety.validate_url("http://192.168.1.10/") is False
@@ -1014,12 +1014,12 @@ def test_local_targets_unset_leaves_behaviour_unchanged(monkeypatch) -> None:
 
 def test_empty_local_targets_is_the_same_as_unset(monkeypatch) -> None:
     for value in ("", "   ", ",", " , "):
-        monkeypatch.setenv("CLAUDE_SEO_LOCAL_TARGETS", value)
+        monkeypatch.setenv("SAVOIR_SEO_LOCAL_TARGETS", value)
         assert url_safety.validate_url("http://localhost:3000/") is False
 
 
 def test_allowlisted_hostname_passes_at_top_level(monkeypatch) -> None:
-    monkeypatch.setenv("CLAUDE_SEO_LOCAL_TARGETS", "localhost:3000,127.0.0.1:8080")
+    monkeypatch.setenv("SAVOIR_SEO_LOCAL_TARGETS", "localhost:3000,127.0.0.1:8080")
     assert url_safety.validate_url("http://localhost:3000/nl") is True
 
     resolver = _loopback_resolver({"localhost": "127.0.0.1"})
@@ -1030,7 +1030,7 @@ def test_allowlisted_hostname_passes_at_top_level(monkeypatch) -> None:
 
 
 def test_allowlisted_ip_literal_passes_at_top_level(monkeypatch) -> None:
-    monkeypatch.setenv("CLAUDE_SEO_LOCAL_TARGETS", "127.0.0.1:8080")
+    monkeypatch.setenv("SAVOIR_SEO_LOCAL_TARGETS", "127.0.0.1:8080")
     assert url_safety.validate_url("http://127.0.0.1:8080/") is True
     assert url_safety.validate_url_strict("http://127.0.0.1:8080/") == (
         "http://127.0.0.1:8080/",
@@ -1040,7 +1040,7 @@ def test_allowlisted_ip_literal_passes_at_top_level(monkeypatch) -> None:
 
 def test_bare_host_entry_matches_any_port_and_covers_tailscale(monkeypatch) -> None:
     """RFC 6598 is the Tailscale range; a bare entry names the host only."""
-    monkeypatch.setenv("CLAUDE_SEO_LOCAL_TARGETS", "100.101.102.103")
+    monkeypatch.setenv("SAVOIR_SEO_LOCAL_TARGETS", "100.101.102.103")
     assert url_safety.validate_url("http://100.101.102.103/") is True
     assert url_safety.validate_url("https://100.101.102.103:8443/staging") is True
     assert url_safety.validate_url_strict("http://100.101.102.103/")[1] == (
@@ -1049,7 +1049,7 @@ def test_bare_host_entry_matches_any_port_and_covers_tailscale(monkeypatch) -> N
 
 
 def test_port_mismatch_is_refused(monkeypatch) -> None:
-    monkeypatch.setenv("CLAUDE_SEO_LOCAL_TARGETS", "localhost:3000")
+    monkeypatch.setenv("SAVOIR_SEO_LOCAL_TARGETS", "localhost:3000")
     assert url_safety.validate_url("http://localhost:3001/") is False
     assert url_safety.validate_url("http://localhost/") is False  # implicit :80
     with pytest.raises(url_safety.URLSafetyError, match="Blocked hostname"):
@@ -1057,7 +1057,7 @@ def test_port_mismatch_is_refused(monkeypatch) -> None:
 
 
 def test_unlisted_host_is_refused(monkeypatch) -> None:
-    monkeypatch.setenv("CLAUDE_SEO_LOCAL_TARGETS", "localhost:3000")
+    monkeypatch.setenv("SAVOIR_SEO_LOCAL_TARGETS", "localhost:3000")
     assert url_safety.validate_url("http://127.0.0.1:3000/") is False
     assert url_safety.validate_url("http://192.168.1.10:3000/") is False
     with pytest.raises(url_safety.URLSafetyError, match="Blocked IP literal"):
@@ -1079,7 +1079,7 @@ def test_metadata_endpoints_are_never_allowlistable(monkeypatch, target) -> None
     """Listing a metadata endpoint must not unblock it. This is the trapdoor
     a naive 'allow loopback and private' carve-out falls through."""
     host = target.strip("[]")
-    monkeypatch.setenv("CLAUDE_SEO_LOCAL_TARGETS", f"{host},{host}:80,{host}:3128")
+    monkeypatch.setenv("SAVOIR_SEO_LOCAL_TARGETS", f"{host},{host}:80,{host}:3128")
     assert url_safety.validate_url(f"http://{target}/latest/meta-data/") is False
     with pytest.raises(url_safety.URLSafetyError):
         url_safety.validate_url_strict(f"http://{target}/latest/meta-data/")
@@ -1088,7 +1088,7 @@ def test_metadata_endpoints_are_never_allowlistable(monkeypatch, target) -> None
 def test_allowlist_does_not_unblock_link_local_resolution(monkeypatch) -> None:
     """A listed name that resolves into 169.254/16 is still refused: the
     allowlist forgives loopback, RFC 1918 and RFC 6598, never link-local."""
-    monkeypatch.setenv("CLAUDE_SEO_LOCAL_TARGETS", "sneaky.local:80")
+    monkeypatch.setenv("SAVOIR_SEO_LOCAL_TARGETS", "sneaky.local:80")
     resolver = _loopback_resolver({"sneaky.local": "169.254.169.254"})
     with patch.object(url_safety.socket, "getaddrinfo", side_effect=resolver):
         with pytest.raises(url_safety.URLSafetyError, match="DNS rebinding refused"):
@@ -1098,7 +1098,7 @@ def test_allowlist_does_not_unblock_link_local_resolution(monkeypatch) -> None:
 def test_allowlist_does_not_change_is_safe_ip(monkeypatch) -> None:
     """is_safe_ip stays a pure predicate. Every fail-closed path downstream
     (redirects, subresources) depends on it not reading the environment."""
-    monkeypatch.setenv("CLAUDE_SEO_LOCAL_TARGETS", "localhost:3000,127.0.0.1:8080")
+    monkeypatch.setenv("SAVOIR_SEO_LOCAL_TARGETS", "localhost:3000,127.0.0.1:8080")
     assert url_safety.is_safe_ip("127.0.0.1") is False
     assert url_safety.is_safe_ip("192.168.1.10") is False
     assert url_safety.is_safe_ip("100.101.102.103") is False
@@ -1108,7 +1108,7 @@ def test_allowlisted_host_is_refused_as_a_redirect_target(monkeypatch) -> None:
     """The allowlist is consulted once, for the top-level URL. Inside the
     pinned scope a 30x to the same host resolves through the fall-through
     check, which does not read it."""
-    monkeypatch.setenv("CLAUDE_SEO_LOCAL_TARGETS", "localhost:3000")
+    monkeypatch.setenv("SAVOIR_SEO_LOCAL_TARGETS", "localhost:3000")
     resolver = _loopback_resolver({"localhost": "127.0.0.1"})
     with patch.object(url_safety.socket, "getaddrinfo", side_effect=resolver):
         with url_safety._pin_dns("audited.example", "93.184.216.34", 443):
@@ -1119,7 +1119,7 @@ def test_allowlisted_host_is_refused_as_a_redirect_target(monkeypatch) -> None:
 def test_allowlisted_host_is_refused_as_a_browser_subresource(monkeypatch) -> None:
     """The Playwright route handler never reads the allowlist, so a rendered
     page cannot pull a subresource off the allowlisted dev server."""
-    monkeypatch.setenv("CLAUDE_SEO_LOCAL_TARGETS", "localhost:3000,127.0.0.1:8080")
+    monkeypatch.setenv("SAVOIR_SEO_LOCAL_TARGETS", "localhost:3000,127.0.0.1:8080")
     handler = url_safety.make_safe_playwright_route_handler()
     resolver = _loopback_resolver({"localhost": "127.0.0.1"})
     with patch.object(url_safety.socket, "getaddrinfo", side_effect=resolver):
@@ -1135,7 +1135,7 @@ def test_local_target_entries_are_normalized(monkeypatch) -> None:
     """Entries go through normalize_hostname, so case, a trailing dot, and
     obfuscated IPv4 cannot be used to smuggle a second spelling past a
     reviewer reading the environment variable."""
-    monkeypatch.setenv("CLAUDE_SEO_LOCAL_TARGETS", " LocalHost.:3000 , 2130706433:8080 ")
+    monkeypatch.setenv("SAVOIR_SEO_LOCAL_TARGETS", " LocalHost.:3000 , 2130706433:8080 ")
     assert url_safety._local_targets() == (("localhost", 3000), ("127.0.0.1", 8080))
     assert url_safety.validate_url("http://localhost:3000/") is True
     assert url_safety.validate_url("http://127.0.0.1:8080/") is True
@@ -1143,7 +1143,7 @@ def test_local_target_entries_are_normalized(monkeypatch) -> None:
 
 def test_malformed_entries_are_dropped_not_widened(monkeypatch) -> None:
     monkeypatch.setenv(
-        "CLAUDE_SEO_LOCAL_TARGETS", "localhost:notaport,,:8080,localhost:3000"
+        "SAVOIR_SEO_LOCAL_TARGETS", "localhost:notaport,,:8080,localhost:3000"
     )
     assert url_safety._local_targets() == (("localhost", 3000),)
     assert url_safety.validate_url("http://localhost:3000/") is True
@@ -1151,7 +1151,7 @@ def test_malformed_entries_are_dropped_not_widened(monkeypatch) -> None:
 
 
 def test_ipv6_entries_parse_in_both_spellings(monkeypatch) -> None:
-    monkeypatch.setenv("CLAUDE_SEO_LOCAL_TARGETS", "[::1]:3000,fd00::1")
+    monkeypatch.setenv("SAVOIR_SEO_LOCAL_TARGETS", "[::1]:3000,fd00::1")
     assert url_safety._local_targets() == (("::1", 3000), ("fd00::1", None))
     assert url_safety.validate_url("http://[::1]:3000/") is True
     assert url_safety.validate_url("http://[::1]:3001/") is False
@@ -1159,7 +1159,7 @@ def test_ipv6_entries_parse_in_both_spellings(monkeypatch) -> None:
 
 def test_allowlist_does_not_bypass_authority_confusion_checks(monkeypatch) -> None:
     """The allowlist relaxes the address policy, nothing else."""
-    monkeypatch.setenv("CLAUDE_SEO_LOCAL_TARGETS", "localhost:3000")
+    monkeypatch.setenv("SAVOIR_SEO_LOCAL_TARGETS", "localhost:3000")
     assert url_safety.validate_url("http://user@localhost:3000/") is False
     assert url_safety.validate_url("http://localhost:3000\\@evil.example/") is False
     assert url_safety.validate_url("ftp://localhost:3000/") is False
@@ -1346,8 +1346,8 @@ def test_proxied_second_hop_to_a_private_target_is_refused(monkeypatch) -> None:
 
 
 def test_proxied_redirect_never_reads_the_local_allowlist(monkeypatch) -> None:
-    """CLAUDE_SEO_LOCAL_TARGETS is for the first, top-level URL only."""
-    monkeypatch.setenv("CLAUDE_SEO_LOCAL_TARGETS", "localhost:3000,127.0.0.1:8080")
+    """SAVOIR_SEO_LOCAL_TARGETS is for the first, top-level URL only."""
+    monkeypatch.setenv("SAVOIR_SEO_LOCAL_TARGETS", "localhost:3000,127.0.0.1:8080")
     for location in ("http://localhost:3000/", "http://127.0.0.1:8080/"):
         wire = _behind_proxy(monkeypatch, {"http://start.example/": (302, location)})
         with pytest.raises(url_safety.ProxiedRequestRefused):
@@ -1448,7 +1448,7 @@ def test_explicit_proxies_argument_is_guarded_like_the_environment(monkeypatch) 
 def test_allowlisted_first_url_still_works_behind_a_proxy(monkeypatch) -> None:
     """The operator's top-level local target keeps its allowlist; only the
     hops after it must be public."""
-    monkeypatch.setenv("CLAUDE_SEO_LOCAL_TARGETS", "localhost:3000")
+    monkeypatch.setenv("SAVOIR_SEO_LOCAL_TARGETS", "localhost:3000")
     wire = _behind_proxy(monkeypatch, {"http://localhost:3000/": (302, "/next")})
     response = url_safety.safe_requests_get("http://localhost:3000/", timeout=5)
     assert response.status_code == 200
@@ -1501,7 +1501,7 @@ def test_guard_session_does_not_validate_direct_requests(monkeypatch) -> None:
 
 
 def test_validate_public_url_strict_ignores_the_allowlist(monkeypatch) -> None:
-    monkeypatch.setenv("CLAUDE_SEO_LOCAL_TARGETS", "localhost:3000,127.0.0.1:8080,dev.example")
+    monkeypatch.setenv("SAVOIR_SEO_LOCAL_TARGETS", "localhost:3000,127.0.0.1:8080,dev.example")
     resolver = _fake_resolver({"localhost": "127.0.0.1", "dev.example": "192.168.1.20"})
     with patch.object(url_safety.socket, "getaddrinfo", side_effect=resolver):
         for url in ("http://localhost:3000/", "http://127.0.0.1:8080/", "http://dev.example/"):
@@ -1548,7 +1548,7 @@ def test_validate_public_url_addresses_returns_every_address_pin_first() -> None
 def test_validate_public_url_addresses_refuses_a_host_with_any_bad_record(
     monkeypatch, records
 ) -> None:
-    monkeypatch.setenv("CLAUDE_SEO_LOCAL_TARGETS", "example.com,10.0.0.7")
+    monkeypatch.setenv("SAVOIR_SEO_LOCAL_TARGETS", "example.com,10.0.0.7")
     with patch.object(url_safety.socket, "getaddrinfo", return_value=_public_records(*records)):
         with pytest.raises(url_safety.URLSafetyError):
             url_safety.validate_public_url_addresses("https://example.com/")
@@ -1633,12 +1633,12 @@ def test_upstream_http_proxy_refuses_unusable_proxies(monkeypatch, proxy_url, me
 
 
 # ---------------------------------------------------------------------------
-# CLAUDE_SEO_TRUSTED_PROXIES: the operator names its own sandbox proxy (#280)
+# SAVOIR_SEO_TRUSTED_PROXIES: the operator names its own sandbox proxy (#280)
 # ---------------------------------------------------------------------------
 
 
 def test_trusted_proxies_unset_keeps_refusing_a_loopback_proxy(monkeypatch) -> None:
-    monkeypatch.delenv("CLAUDE_SEO_TRUSTED_PROXIES", raising=False)
+    monkeypatch.delenv("SAVOIR_SEO_TRUSTED_PROXIES", raising=False)
     with pytest.raises(url_safety.URLSafetyError, match="Refusing configured HTTP proxy"):
         url_safety._validate_proxy_endpoint("127.0.0.1", 3128)
 
@@ -1647,7 +1647,7 @@ def test_trusted_proxies_unset_keeps_refusing_a_loopback_proxy(monkeypatch) -> N
 def test_trusted_proxies_exempts_a_listed_loopback_proxy(monkeypatch, value) -> None:
     """Anthropic-hosted Claude Code cloud sessions send all egress through a
     CONNECT proxy on 127.0.0.1; listing it lets safe fetches leave the sandbox."""
-    monkeypatch.setenv("CLAUDE_SEO_TRUSTED_PROXIES", value)
+    monkeypatch.setenv("SAVOIR_SEO_TRUSTED_PROXIES", value)
     captured = _run_safe_get_with_proxy(
         monkeypatch, "http://127.0.0.1:3128", {"example.com": "93.184.216.34"}
     )
@@ -1656,7 +1656,7 @@ def test_trusted_proxies_exempts_a_listed_loopback_proxy(monkeypatch, value) -> 
 
 
 def test_trusted_proxies_port_must_match(monkeypatch) -> None:
-    monkeypatch.setenv("CLAUDE_SEO_TRUSTED_PROXIES", "127.0.0.1:3128")
+    monkeypatch.setenv("SAVOIR_SEO_TRUSTED_PROXIES", "127.0.0.1:3128")
     with pytest.raises(url_safety.URLSafetyError, match="Refusing configured HTTP proxy"):
         url_safety._validate_proxy_endpoint("127.0.0.1", 8080)
 
@@ -1666,13 +1666,13 @@ def test_trusted_proxies_port_must_match(monkeypatch) -> None:
     ["169.254.169.254", "100.100.100.200", "metadata.google.internal", "0.0.0.0", "fe80::1"],
 )
 def test_trusted_proxies_never_unblock_metadata_or_link_local(monkeypatch, host) -> None:
-    monkeypatch.setenv("CLAUDE_SEO_TRUSTED_PROXIES", f"{host},[{host}]:3128,{host}:3128")
+    monkeypatch.setenv("SAVOIR_SEO_TRUSTED_PROXIES", f"{host},[{host}]:3128,{host}:3128")
     with pytest.raises(url_safety.URLSafetyError):
         url_safety._validate_proxy_endpoint(host, 3128)
 
 
 def test_trusted_proxy_name_must_resolve_into_the_opt_in_ranges(monkeypatch) -> None:
-    monkeypatch.setenv("CLAUDE_SEO_TRUSTED_PROXIES", "sneaky.proxy:3128")
+    monkeypatch.setenv("SAVOIR_SEO_TRUSTED_PROXIES", "sneaky.proxy:3128")
     resolver = _fake_resolver({"sneaky.proxy": "169.254.169.254"})
     with patch.object(url_safety.socket, "getaddrinfo", side_effect=resolver):
         with pytest.raises(url_safety.URLSafetyError, match="Refusing trusted HTTP proxy"):
@@ -1680,7 +1680,7 @@ def test_trusted_proxy_name_must_resolve_into_the_opt_in_ranges(monkeypatch) -> 
 
 
 def test_trusted_proxy_name_on_loopback_is_exempted(monkeypatch) -> None:
-    monkeypatch.setenv("CLAUDE_SEO_TRUSTED_PROXIES", "proxy.sandbox:3128")
+    monkeypatch.setenv("SAVOIR_SEO_TRUSTED_PROXIES", "proxy.sandbox:3128")
     resolver = _fake_resolver({"proxy.sandbox": "127.0.0.1"})
     with patch.object(url_safety.socket, "getaddrinfo", side_effect=resolver):
         assert url_safety._validate_proxy_endpoint("Proxy.Sandbox", 3128) == "proxy.sandbox"
@@ -1689,20 +1689,20 @@ def test_trusted_proxy_name_on_loopback_is_exempted(monkeypatch) -> None:
 def test_local_targets_do_not_trust_a_proxy(monkeypatch) -> None:
     """The two lists never read each other: naming 127.0.0.1:3128 as an audit
     target must not turn the proxy on that address into a trusted one."""
-    monkeypatch.delenv("CLAUDE_SEO_TRUSTED_PROXIES", raising=False)
-    monkeypatch.setenv("CLAUDE_SEO_LOCAL_TARGETS", "127.0.0.1:3128")
+    monkeypatch.delenv("SAVOIR_SEO_TRUSTED_PROXIES", raising=False)
+    monkeypatch.setenv("SAVOIR_SEO_LOCAL_TARGETS", "127.0.0.1:3128")
     with pytest.raises(url_safety.URLSafetyError, match="Refusing configured HTTP proxy"):
         url_safety._validate_proxy_endpoint("127.0.0.1", 3128)
 
 
 def test_trusted_proxies_do_not_allow_an_audit_target(monkeypatch) -> None:
-    monkeypatch.delenv("CLAUDE_SEO_LOCAL_TARGETS", raising=False)
-    monkeypatch.setenv("CLAUDE_SEO_TRUSTED_PROXIES", "127.0.0.1:3128")
+    monkeypatch.delenv("SAVOIR_SEO_LOCAL_TARGETS", raising=False)
+    monkeypatch.setenv("SAVOIR_SEO_TRUSTED_PROXIES", "127.0.0.1:3128")
     assert url_safety.validate_url("http://127.0.0.1:3128/") is False
 
 
 def test_pin_dns_rechecks_a_trusted_proxy_name_with_the_opt_in_policy(monkeypatch) -> None:
-    monkeypatch.setenv("CLAUDE_SEO_TRUSTED_PROXIES", "proxy.sandbox:3128,evil.sandbox:3128")
+    monkeypatch.setenv("SAVOIR_SEO_TRUSTED_PROXIES", "proxy.sandbox:3128,evil.sandbox:3128")
     resolver = _fake_resolver(
         {"proxy.sandbox": "127.0.0.1", "evil.sandbox": "169.254.169.254"}
     )

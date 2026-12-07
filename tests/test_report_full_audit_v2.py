@@ -709,7 +709,7 @@ def test_workbench_red_team_csp_safe_href_storage_and_print_overrides(tmp_path: 
     assert 'href="https://linkedin.com/company/acme-saas"' in html
 
     # Namespaced localStorage key + triple backtick escaping in JS
-    assert 'data-storage-key="claude-seo:acme-saas-example:2026-05-14:' in html
+    assert 'data-storage-key="savoir-seo:acme-saas-example:2026-05-14:' in html
     assert "replace(/```/g," in script_body
 
     # @media print overrides dark mode and restores .action-item.wb-hidden rows
@@ -1362,9 +1362,9 @@ def test_editorial_cover_svg_ring_radar_kpis_takeaway_and_three_body_charts(tmp_
 def test_white_label_flags_and_accent_color_css_injection_rejection(tmp_path: Path) -> None:
     assert google_report._sanitize_hex_color("#0f766e") == "#0f766e"
     assert google_report._sanitize_hex_color("  #ABCDEF  ") == "#ABCDEF"
-    assert google_report._sanitize_hex_color("red;}</style><script>alert(1)</script>") == "#1e3a5f"
-    assert google_report._sanitize_hex_color("#fff") == "#1e3a5f"
-    assert google_report._sanitize_hex_color(None) == "#1e3a5f"
+    assert google_report._sanitize_hex_color("red;}</style><script>alert(1)</script>") == "#141414"
+    assert google_report._sanitize_hex_color("#fff") == "#141414"
+    assert google_report._sanitize_hex_color(None) == "#141414"
 
     data = _seven_category_editorial_payload()
     fixes_dir = tmp_path / "good" / "fixes"
@@ -1389,7 +1389,7 @@ def test_white_label_flags_and_accent_color_css_injection_rejection(tmp_path: Pa
     assert "--brand-navy: #0f766e;" in good_html
     assert 'fill="#0f766e"' in good_html
 
-    # Hostile CSS injection payload in accent_color must fall back cleanly to #1e3a5f
+    # Hostile CSS injection payload in accent_color must fall back cleanly to #141414
     bad_fixes = tmp_path / "bad" / "fixes"
     bad_fixes.mkdir(parents=True)
     (bad_fixes / "org-schema.json").write_text('{"@type":"Organization"}', encoding="utf-8")
@@ -1409,7 +1409,7 @@ def test_white_label_flags_and_accent_color_css_injection_rejection(tmp_path: Pa
     assert "<script>alert(1)</script>" not in bad_html
     assert "<script>evil()</script>" not in bad_html
     assert bad_html.count("</style>") == 1
-    assert "--brand-navy: #1e3a5f;" in bad_html
+    assert "--brand-navy: #141414;" in bad_html
     assert "&lt;b&gt;Agency&lt;/b&gt;" in bad_html
 
     # Verify CLI flags --prepared-by, --client-name, --accent-color

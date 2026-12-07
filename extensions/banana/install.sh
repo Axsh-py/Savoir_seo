@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Banana Image Generation Extension Installer for Claude SEO
+# Banana Image Generation Extension Installer for Savoir SEO
 # Wraps everything in main() to prevent partial execution on network failure
 
 main() {
@@ -15,19 +15,19 @@ main() {
 
     echo "════════════════════════════════════════"
     echo "║  Banana Image Gen - SEO Extension    ║"
-    echo "║  For Claude SEO                      ║"
+    echo "║  For Savoir SEO                      ║"
     echo "════════════════════════════════════════"
     echo ""
 
     # Check prerequisites
     if [ ! -d "${SEO_SKILL_DIR}" ]; then
-        echo "✗ Claude SEO is not installed."
+        echo "✗ Savoir SEO is not installed."
         echo "  Install it first:"
-        echo "    git clone --depth 1 --branch v2.7.1 https://github.com/AgriciDaniel/claude-seo.git"
-        echo "    bash claude-seo/install.sh"
+        echo "    Unpack the Savoir SEO package (savoir-seo-<version>.zip) and run its installer:"
+        echo "    bash savoir-seo/install.sh"
         exit 1
     fi
-    echo "✓ Claude SEO detected"
+    echo "✓ Savoir SEO detected"
 
     if ! command -v node >/dev/null 2>&1; then
         echo "✗ Node.js is required but not installed."
@@ -59,7 +59,7 @@ main() {
         SOURCE_DIR="${SCRIPT_DIR}/extensions/banana"
     else
         echo "✗ Cannot find extension source files."
-        echo "  Run this script from the claude-seo repo: ./extensions/banana/install.sh"
+        echo "  Run this script from the savoir-seo repo: ./extensions/banana/install.sh"
         exit 1
     fi
 
@@ -99,10 +99,10 @@ PY
         echo "→ Configuring nanobanana-mcp server..."
         # Credentials travel in the environment (never argv, never interpolated into the source string)
         # and the settings file is written atomically with 0600 permissions.
-        CLAUDE_SEO_SECRET="${GOOGLE_AI_API_KEY}" python3 - "${MCP_CONFIG_FILE}" <<'PY'
+        SAVOIR_SEO_SECRET="${GOOGLE_AI_API_KEY}" python3 - "${MCP_CONFIG_FILE}" <<'PY'
 import json, os, sys, tempfile
 
-settings_path, api_key = sys.argv[1], os.environ["CLAUDE_SEO_SECRET"]
+settings_path, api_key = sys.argv[1], os.environ["SAVOIR_SEO_SECRET"]
 
 if os.path.exists(settings_path):
     try:
@@ -166,10 +166,10 @@ PY
     # absolute installed path. The substitution is idempotent.
     for installed_doc in "${SKILL_DIR}/SKILL.md" "${SKILL_DIR}/references/"*.md "${AGENT_DIR}/seo-image-gen.md"; do
         [ -f "${installed_doc}" ] || continue
-        temp_doc="${installed_doc}.claude-seo-tmp"
-        sed -e 's#"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run#"$HOME/.claude/skills/seo/scripts/claude-seo" run#g' \
-            -e 's#"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" setup#"$HOME/.claude/skills/seo/scripts/claude-seo" setup#g' \
-            -e 's#"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" doctor#"$HOME/.claude/skills/seo/scripts/claude-seo" doctor#g' \
+        temp_doc="${installed_doc}.savoir-seo-tmp"
+        sed -e 's#"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run#"$HOME/.claude/skills/seo/scripts/savoir-seo" run#g' \
+            -e 's#"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" setup#"$HOME/.claude/skills/seo/scripts/savoir-seo" setup#g' \
+            -e 's#"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" doctor#"$HOME/.claude/skills/seo/scripts/savoir-seo" doctor#g' \
             "${installed_doc}" > "${temp_doc}"
         mv "${temp_doc}" "${installed_doc}"
     done

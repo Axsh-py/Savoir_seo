@@ -1,24 +1,24 @@
-# DataForSEO Extension Installer for Claude SEO (Windows)
+# DataForSEO Extension Installer for Savoir SEO (Windows)
 # PowerShell installation script
 
 $ErrorActionPreference = "Stop"
 
 Write-Host "========================================" -ForegroundColor Cyan
 Write-Host "|   DataForSEO Extension - Installer   |" -ForegroundColor Cyan
-Write-Host "|   For Claude SEO                     |" -ForegroundColor Cyan
+Write-Host "|   For Savoir SEO                     |" -ForegroundColor Cyan
 Write-Host "========================================" -ForegroundColor Cyan
 Write-Host ""
 
 # Check prerequisites
 $SeoSkillDir = "$env:USERPROFILE\.claude\skills\seo"
 if (-not (Test-Path $SeoSkillDir)) {
-    Write-Host "[X] Claude SEO is not installed." -ForegroundColor Red
+    Write-Host "[X] Savoir SEO is not installed." -ForegroundColor Red
     Write-Host "  Install it first:"
-    Write-Host "    git clone --depth 1 --branch v2.7.1 https://github.com/AgriciDaniel/claude-seo.git"
-    Write-Host "    powershell -ExecutionPolicy Bypass -File claude-seo\install.ps1"
+    Write-Host "    Unpack the Savoir SEO package (savoir-seo-<version>.zip) and run its install.ps1"
+    Write-Host "    powershell -ExecutionPolicy Bypass -File savoir-seo\install.ps1"
     exit 1
 }
-Write-Host "[OK] Claude SEO detected" -ForegroundColor Green
+Write-Host "[OK] Savoir SEO detected" -ForegroundColor Green
 
 $nodeCmd = Get-Command -Name node -ErrorAction SilentlyContinue
 if ($null -eq $nodeCmd) {
@@ -70,7 +70,7 @@ if (Test-Path "$ScriptDir\skills\seo-dataforseo\SKILL.md") {
     $SourceDir = "$ScriptDir\extensions\dataforseo"
 } else {
     Write-Host "[X] Cannot find extension source files." -ForegroundColor Red
-    Write-Host "  Run this script from the claude-seo repo."
+    Write-Host "  Run this script from the savoir-seo repo."
     exit 1
 }
 
@@ -88,14 +88,14 @@ Write-Host ""
 Write-Host "-> Installing DataForSEO skill..." -ForegroundColor Yellow
 New-Item -ItemType Directory -Force -Path $SkillDir | Out-Null
 $skillRaw = [System.IO.File]::ReadAllText("$SourceDir\skills\seo-dataforseo\SKILL.md")
-$skillRewritten = $skillRaw.Replace('"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo"', '"$HOME/.claude/skills/seo/scripts/claude-seo"')
+$skillRewritten = $skillRaw.Replace('"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo"', '"$HOME/.claude/skills/seo/scripts/savoir-seo"')
 [System.IO.File]::WriteAllText("$SkillDir\SKILL.md", $skillRewritten, (New-Object System.Text.UTF8Encoding $false))
 
 # Install agent
 Write-Host "-> Installing DataForSEO agent..." -ForegroundColor Yellow
 New-Item -ItemType Directory -Force -Path $AgentDir | Out-Null
 $agentRaw = [System.IO.File]::ReadAllText("$SourceDir\agents\seo-dataforseo.md")
-$agentRewritten = $agentRaw.Replace('"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo"', '"$HOME/.claude/skills/seo/scripts/claude-seo"')
+$agentRewritten = $agentRaw.Replace('"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo"', '"$HOME/.claude/skills/seo/scripts/savoir-seo"')
 [System.IO.File]::WriteAllText("$AgentDir\seo-dataforseo.md", $agentRewritten, (New-Object System.Text.UTF8Encoding $false))
 
 # Install field config

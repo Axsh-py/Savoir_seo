@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Backlink API credential management for Claude SEO.
+Backlink API credential management for Savoir SEO.
 
 Loads and validates credentials for Moz Link Explorer API,
 Bing Webmaster Tools API, and Common Crawl web graphs.
@@ -54,7 +54,7 @@ except ImportError as _import_exc:
 from profile_paths import config_dir_fields, describe_config_dir, profile_dir_or_exit  # noqa: E402
 
 CONFIG_PATH = str(profile_dir_or_exit() / "backlinks-api.json")
-CACHE_DIR = os.path.expanduser("~/.cache/claude-seo/commoncrawl")
+CACHE_DIR = os.path.expanduser("~/.cache/savoir-seo/commoncrawl")
 
 # Which services need which auth type
 SERVICE_AUTH = {
@@ -82,7 +82,7 @@ def _get_windows_current_user_sid() -> Optional[str]:
     """Resolve the current Windows user SID via `whoami /user /fo csv /nh`."""
     if os.name != "nt":
         return None
-    env_sid = os.environ.get("CLAUDE_SEO_WIN_SID", "").strip()
+    env_sid = os.environ.get("SAVOIR_SEO_WIN_SID", "").strip()
     if env_sid and _WINDOWS_SID_RE.fullmatch(env_sid):
         return env_sid
     try:
@@ -466,7 +466,7 @@ def print_setup_instructions():
 Backlink API Setup Instructions
 ================================
 
-Free backlink data sources for Claude SEO. No payment required for any of these.
+Free backlink data sources for Savoir SEO. No payment required for any of these.
 
 TIER 0: ALWAYS AVAILABLE (no setup needed)
 ------------------------------------------
@@ -482,7 +482,7 @@ TIER 1: MOZ API (free signup, 2,500 rows/month)
      (Free tier continues after trial with 2,500 rows/month)
   3. A valid credit card is required at signup but will NOT be charged
   4. After signup, go to https://moz.com/products/api/keys
-  5. Copy your API credentials. Claude SEO accepts either:
+  5. Copy your API credentials. Savoir SEO accepts either:
      - a token-style key (looks like: mozscape-xxxxxxxx)
      - free-tier accessId:secret credentials, raw or base64 encoded
 
@@ -561,7 +561,7 @@ VERIFY CONFIGURATION:
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Backlink API credential management for Claude SEO"
+        description="Backlink API credential management for Savoir SEO"
     )
     parser.add_argument(
         "--check",

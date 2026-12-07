@@ -239,7 +239,7 @@ def test_l4_autocomplete_disables_only_failed_provider_and_keeps_duckduckgo() ->
 def test_v1_probe_image_format_refuses_cross_origin_local_target_allowlist(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("CLAUDE_SEO_LOCAL_TARGETS", "127.0.0.1:8080")
+    monkeypatch.setenv("SAVOIR_SEO_LOCAL_TARGETS", "127.0.0.1:8080")
     # Without base_url: public_only=True -> refuses allowlisted local target.
     res_no_base = ph.probe_image_format("http://127.0.0.1:8080/secret.png")
     assert res_no_base["served_format"] is None
@@ -506,7 +506,7 @@ def test_dep4_unlighthouse_requires_node_22(monkeypatch: pytest.MonkeyPatch) -> 
     assert ul._check_node() is None
 
     preload_src = (SCRIPTS / "unlighthouse_http_proxy.cjs").read_text(encoding="utf-8")
-    assert "CLAUDE_SEO_GUARD_PROXY_AUTH" in preload_src
+    assert "SAVOIR_SEO_GUARD_PROXY_AUTH" in preload_src
 
 
 # ---------------------------------------------------------------------------

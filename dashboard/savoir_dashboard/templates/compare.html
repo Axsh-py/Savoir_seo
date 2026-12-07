@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Compare runs · {{ project.name }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/">Websites</a> / <a href="/projects/{{ project.id }}">{{ project.name }}</a> / Compare</div>
+<h1>Run {{ older.id }} → run {{ newer.id }}</h1>
+<p class="sub">{{ older.started_at|ts }} ({{ older.mode }}) → {{ newer.started_at|ts }} ({{ newer.mode }}). Findings are matched by fingerprint (check + affected element).</p>
+{% if older.mode != newer.mode or older.url != newer.url %}<div class="alert">These runs used different scopes ({{ older.mode }} {{ older.url }} vs {{ newer.mode }} {{ newer.url }}). Some differences may come from scope, not site changes.</div>{% endif %}
+<div class="kpis">
+  <div class="kpi"><b>{{ s_old.scores.health if s_old.scores else "—" }} → {{ s_new.scores.health if s_new.scores else "—" }}</b><span>health</span></div>
+  <div class="kpi"><b>{{ diff.new|length }}</b><span>new</span></div>
+  <div class="kpi"><b>{{ diff.resolved|length }}</b><span>resolved</span></div>
+  <div class="kpi"><b>{{ diff.persisting|length }}</b><span>persisting</span></div>
+</div>
+{% for label, key in [("New issues", "new"), ("Resolved", "resolved"), ("Still present", "persisting")] %}
+<h2>{{ label }}</h2>
+<table><tr><th>Severity</th><th>Finding</th><th>Category</th><th>URLs</th></tr>
+{% for f in diff[key] %}<tr><td><span class="pill sev-{{ f.severity }}">{{ f.severity }}</span></td>
+  <td><a href="/projects/{{ project.id }}/runs/{{ f.run_id }}/findings/{{ f.id }}">{{ f.title }}</a> <span class="src">{{ f.check_id }}</span></td>
+  <td class="small">{{ f.category }}</td><td class="small">{{ f.urls|length }}</td></tr>
+{% else %}<tr><td colspan="4" class="muted">None.</td></tr>{% endfor %}
+</table>
+{% endfor %}
+{% endblock %}

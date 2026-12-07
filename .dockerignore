@@ -1,0 +1,16 @@
+.git
+**/node_modules
+**/__pycache__
+**/.pytest_cache
+.savoir-seo-data
+dashboard/data
+dashboard/.env
+**/.env
+**/.env.*
+testsites
+tests
+dashboard/tests
+docs
+assets
+extensions
+*.zip

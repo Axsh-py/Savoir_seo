@@ -13,10 +13,10 @@ Enforces three deterministic security gates before protected tool calls run:
    when the daily budget limit is exceeded or the spend ledger is corrupt.
    Emits Claude Code's native PreToolUse permissionDecision "ask" JSON (exit 0)
    for warn endpoints, calls above the per-call threshold, or unknown endpoints
-   while within daily budget (unless CLAUDE_SEO_DATAFORSEO_APPROVED=1 is set).
+   while within daily budget (unless SAVOIR_SEO_DATAFORSEO_APPROVED=1 is set).
 3. Credential Store Isolation Gate (Read / Write / Edit):
-   Hard-blocks (exit 2) direct LLM reads or edits of claude-seo-owned stores
-   (~/.config/claude-seo/*, $CLAUDE_SEO_PROFILE_DIR/*, and any .shopify-env
+   Hard-blocks (exit 2) direct LLM reads or edits of savoir-seo-owned stores
+   (~/.config/savoir-seo/*, $SAVOIR_SEO_PROFILE_DIR/*, and any .shopify-env
    file anywhere). Emits native PreToolUse permissionDecision "ask" JSON
    (exit 0) on shared Claude Code config files (~/.claude.json and
    ~/.claude/settings.json).
@@ -76,7 +76,7 @@ SHELL_META_RE = re.compile(r"[;&|`$<>()\n\r\\]")
 SAFE_PROJECT_ID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 SWITCH_PROJECT_FLAGS = frozenset({"--projectId", "--project-id", "--project_id", "--id"})
 SEARCH_PROTECTED_RE = re.compile(
-    r"(shopify-env[*?. ]*(?:$|[\\/,}:])|\.config[\\/]+claude-seo)",
+    r"(shopify-env[*?. ]*(?:$|[\\/,}:])|\.config[\\/]+savoir-seo)",
     re.IGNORECASE,
 )
 GLOB_SEGMENT_SPLIT_RE = re.compile(r"[\\/]+")
@@ -93,7 +93,7 @@ def _configure_utf8() -> None:
 
 
 def _block(reason: str) -> int:
-    print(f"Blocked by claude-seo PreToolUse guard: {reason}", file=sys.stderr)
+    print(f"Blocked by savoir-seo PreToolUse guard: {reason}", file=sys.stderr)
     return 2
 
 
@@ -407,7 +407,7 @@ def _load_dataforseo_costs_module() -> Any:
     script_path = Path(__file__).resolve().parents[1] / "scripts" / "dataforseo_costs.py"
     if not script_path.is_file():
         return None
-    spec = importlib.util.spec_from_file_location("_claude_seo_dataforseo_costs", script_path)
+    spec = importlib.util.spec_from_file_location("_savoir_seo_dataforseo_costs", script_path)
     if spec is None or spec.loader is None:
         return None
     module = importlib.util.module_from_spec(spec)
@@ -583,7 +583,7 @@ def check_dataforseo(tool_name: str, tool_input: Any) -> tuple[str, str]:
             return (
                 "block",
                 f"DataForSEO budget state could not be read safely ({exc}). "
-                "Inspect ~/.config/claude-seo/ before running paid calls.",
+                "Inspect ~/.config/savoir-seo/ before running paid calls.",
             )
         result = _fallback_check_without_lock(mod, endpoint, count=count)
 
@@ -598,7 +598,7 @@ def check_dataforseo(tool_name: str, tool_input: Any) -> tuple[str, str]:
         return "block", f"DataForSEO call blocked: {msg}"
 
     if status == "needs_approval":
-        if os.environ.get("CLAUDE_SEO_DATAFORSEO_APPROVED") == "1":
+        if os.environ.get("SAVOIR_SEO_DATAFORSEO_APPROVED") == "1":
             return "allow", ""
         cost = result.get("total_cost_usd", result.get("estimated_cost_usd"))
         reason = result.get("approval_reason", "cost_threshold")
@@ -672,17 +672,17 @@ def _protected_home_targets() -> tuple[list[str], list[str], list[str]]:
     home_norms = {_norm_compare(h) for h in home_variants}
     protected_dirs: list[str] = []
     for h in home_variants:
-        cfg_dir = os.path.join(h, ".config", "claude-seo")
+        cfg_dir = os.path.join(h, ".config", "savoir-seo")
         for dvar in (os.path.normpath(os.path.abspath(cfg_dir)), os.path.realpath(cfg_dir)):
             dnorm = _norm_compare(dvar)
             if dnorm not in home_norms and os.path.dirname(dvar) != dvar:
                 protected_dirs.append(dvar)
 
-    for env_name in ("CLAUDE_SEO_PROFILE_DIR", "CLAUDE_SEO_CONFIG_DIR"):
+    for env_name in ("SAVOIR_SEO_PROFILE_DIR", "SAVOIR_SEO_CONFIG_DIR"):
         raw_dir = os.environ.get(env_name, "").strip()
         if raw_dir and not (raw_dir.startswith("~") and raw_dir[1:2] not in ("", "/", "\\")):
             expanded_dir = os.path.expanduser(raw_dir)
-            if env_name == "CLAUDE_SEO_CONFIG_DIR" or os.path.isabs(expanded_dir):
+            if env_name == "SAVOIR_SEO_CONFIG_DIR" or os.path.isabs(expanded_dir):
                 dir_variants = list(
                     dict.fromkeys(
                         [
@@ -735,7 +735,7 @@ def check_credential_store(tool_name: str, tool_input: Any) -> tuple[str, str]:
             if isinstance(val, str) and SEARCH_PROTECTED_RE.search(val):
                 return (
                     "block",
-                    f"Direct {tool_name} pattern '{val}' targets isolated claude-seo or "
+                    f"Direct {tool_name} pattern '{val}' targets isolated savoir-seo or "
                     ".shopify-env credential stores.",
                 )
 
@@ -807,7 +807,7 @@ def check_credential_store(tool_name: str, tool_input: Any) -> tuple[str, str]:
                     return (
                         "block",
                         f"Direct {tool_name} access to '{raw_path}' is blocked: files under "
-                        "~/.config/claude-seo/, $CLAUDE_SEO_PROFILE_DIR, or $CLAUDE_SEO_CONFIG_DIR "
+                        "~/.config/savoir-seo/, $SAVOIR_SEO_PROFILE_DIR, or $SAVOIR_SEO_CONFIG_DIR "
                         "are isolated credential/config stores. Use the bundled auth status scripts "
                         "instead of reading secrets into context.",
                     )

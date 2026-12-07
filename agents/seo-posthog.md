@@ -31,7 +31,7 @@ When delegated tasks during an SEO audit:
 4. Confirm `$pageview` exists: `call read-data-schema {"query": {"kind": "events"}}`.
    If it is absent, report that instead of querying
 5. Run the reports below as HogQL via `call execute-sql {"query": "..."}`
-6. Format output to match claude-seo conventions
+6. Format output to match savoir-seo conventions
 7. Offer to write the structured `findings/posthog.md` file when an `output_dir` is provided
 
 ## Credential Workflow
@@ -129,7 +129,7 @@ settings.
 
 ## Output Format
 
-Match existing claude-seo patterns:
+Match existing savoir-seo patterns:
 - Tables for metrics with traffic-light ratings where applicable
 - Scores as XX/100
 - Priority: Critical > High > Medium > Low

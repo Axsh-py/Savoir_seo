@@ -1,22 +1,26 @@
 cff-version: 1.2.0
-title: Claude SEO
+title: Savoir SEO
 message: >-
-  If you use this software, please cite it using the metadata from this file.
+  Savoir SEO is a fork of claude-seo by Daniel Agrici (MIT). If you cite this
+  software, please also cite the upstream project.
 type: software
 authors:
-  - alias: AgriciDaniel
-    given-names: Daniel
-    family-names: Agrici
-    website: 'https://agricidaniel.com'
-repository-code: 'https://github.com/AgriciDaniel/claude-seo'
-url: 'https://github.com/AgriciDaniel/claude-seo'
+  - name: Savoir Privé Properties
 license: MIT
-version: 2.7.1
-date-released: '2026-12-01'
+version: 1.0.0
+date-released: '2026-12-03'
+references:
+  - type: software
+    title: Claude SEO (claude-seo)
+    authors:
+      - alias: AgriciDaniel
+        given-names: Daniel
+        family-names: Agrici
+    repository-code: 'https://github.com/AgriciDaniel/claude-seo'
+    version: 2.7.1
+    license: MIT
 keywords:
   - seo
   - claude-code
-  - ai-tools
   - schema-markup
-  - e-e-a-t
-  - geo
+  - technical-seo

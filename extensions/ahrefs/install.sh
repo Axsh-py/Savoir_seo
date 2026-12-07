@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Claude SEO: Ahrefs extension installer.
+# Savoir SEO: Ahrefs extension installer.
 #
 # Wires the official @ahrefs/mcp server into ~/.claude.json and
 # copies the seo-ahrefs mirror skill into ~/.claude/skills/.
@@ -15,7 +15,7 @@ main() {
     MCP_CONFIG_JSON="${HOME}/.claude.json"
 
     echo "════════════════════════════════════════"
-    echo "║   Claude SEO: Ahrefs extension       ║"
+    echo "║   Savoir SEO: Ahrefs extension       ║"
     echo "════════════════════════════════════════"
 
     command -v python3 >/dev/null 2>&1 || {
@@ -35,10 +35,10 @@ main() {
     }
 
     if [ ! -d "${SKILL_DIR}/seo" ]; then
-        echo "✗ claude-seo base plugin not installed."
+        echo "✗ savoir-seo base plugin not installed."
         echo "  Install it first:"
-        echo "    git clone --depth 1 --branch v2.7.1 https://github.com/AgriciDaniel/claude-seo.git"
-        echo "    bash claude-seo/install.sh"
+        echo "    Unpack the Savoir SEO package (savoir-seo-<version>.zip) and run its installer:"
+        echo "    bash savoir-seo/install.sh"
         exit 1
     fi
 
@@ -56,13 +56,13 @@ main() {
     npx --yes --package=@ahrefs/mcp@0.0.11 mcp --help >/dev/null 2>&1 || true
 
     mkdir -p "${SKILL_DIR}/seo-ahrefs"
-    sed -e 's#"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo"#"$HOME/.claude/skills/seo/scripts/claude-seo"#g' \
+    sed -e 's#"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo"#"$HOME/.claude/skills/seo/scripts/savoir-seo"#g' \
         "${SOURCE_DIR}/skills/seo-ahrefs/SKILL.md" > "${SKILL_DIR}/seo-ahrefs/SKILL.md"
     echo "✓ Installed skill: ${SKILL_DIR}/seo-ahrefs/SKILL.md"
 
     # Merge MCP config into ~/.claude.json atomically.
     mkdir -p "$(dirname "${MCP_CONFIG_JSON}")"
-    CLAUDE_SEO_SECRET="${AHREFS_TOKEN}" python3 - "${MCP_CONFIG_JSON}" <<'PY'
+    SAVOIR_SEO_SECRET="${AHREFS_TOKEN}" python3 - "${MCP_CONFIG_JSON}" <<'PY'
 import json
 import os
 import sys
@@ -70,7 +70,7 @@ import tempfile
 
 # The token arrives in the environment, not argv: argv is visible to other
 # local users through ps, the environment is not.
-path, token = sys.argv[1], os.environ["CLAUDE_SEO_SECRET"]
+path, token = sys.argv[1], os.environ["SAVOIR_SEO_SECRET"]
 data = {}
 if os.path.exists(path):
     try:

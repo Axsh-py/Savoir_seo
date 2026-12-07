@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}{{ project.name }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/">Websites</a> / {{ project.name }}</div>
+<h1>{{ project.name }}</h1>
+<p class="sub"><span class="url">{{ project.base_url }}</span> · stack: <b>{{ project.stack or "not detected yet" }}</b>{% if project.stack_evidence %} <span class="small muted">({{ project.stack_evidence }})</span>{% endif %}
+{% if role == "owner" %} · <a href="/projects/{{ project.id }}/settings">Settings</a>{% endif %}</p>
+
+<div class="two">
+  <div class="card">
+    <h3 class="flush">Run audit</h3>
+    {% if role in ("editor", "owner") %}
+    <form method="post" action="/projects/{{ project.id }}/audits">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="inline"><input type="radio" name="mode" value="site" checked> Site audit (crawl)</label>
+      <label class="inline"><input type="radio" name="mode" value="page"> Single page</label>
+      <div class="row">
+        <div><label for="url">Start URL (same website)</label><input id="url" type="url" name="url" value="{{ project.base_url }}"></div>
+        <div class="shrink"><label for="max_pages">Max pages</label><input id="max_pages" type="number" name="max_pages" value="25" min="1" max="{{ max_pages }}"></div>
+      </div>
+      <label class="inline"><input type="checkbox" name="render" checked> Browser-rendered evidence (Chromium)</label>
+      {% if user.is_admin %}<label class="inline small muted"><input type="checkbox" name="simulate_missing_browser"> Test: simulate missing browser runtime</label>{% endif %}
+      <p><button type="submit">Run audit</button></p>
+    </form>
+    {% else %}<p class="muted">Viewers can read audits but not start them.</p>{% endif %}
+  </div>
+  <div class="card">
+    <h3 class="flush">Connections</h3>
+    <p class="small">Edit connection: <b>{{ connection.kind }}</b>
+      {% if connection.kind == "git" %}({{ connection.config.repo|default("no repo", true) }} @ {{ connection.config.base_branch|default("main", true) }}){% endif %}
+      {% if connection.kind == "none" %}<br><span class="muted">Audit Only. Add a git connection in Settings to enable Audit + Fix.</span>{% endif %}</p>
+    <p class="small">AI runtime: {% if ai.available %}<span class="pill st-succeeded">available</span> <span class="muted">({{ ai.auth }}, model {{ ai.model }})</span>{% else %}<span class="pill st-blocked">unavailable</span> <span class="muted">{{ ai.reason }}</span>{% endif %}</p>
+    <table><tr><th>Integration</th><th>Status</th></tr>
+    {% for key, i in integrations.items() %}
+      <tr><td>{{ i.label }}{% if i.paid %} <span class="small muted">(paid, opt-in)</span>{% endif %}</td>
+      <td>{% if i.enabled and not i.missing %}<span class="pill st-succeeded">configured</span>{% elif i.enabled %}<span class="pill st-needs_review">missing {{ i.missing|join(", ") }}</span>{% else %}<span class="pill st-blocked">not configured</span>{% endif %}</td></tr>
+    {% endfor %}
+    </table>
+  </div>
+</div>
+
+<h2>Jobs</h2>
+<table>
+  <tr><th>#</th><th>Type</th><th>Status</th><th>Progress</th><th>Message</th><th>Created</th></tr>
+  {% for j in jobs %}
+  <tr><td><a href="/projects/{{ project.id }}/jobs/{{ j.id }}">{{ j.id }}</a></td><td>{{ j.kind }}</td>
+    <td><span class="pill st-{{ j.status }}">{{ j.status }}</span></td><td>{{ j.progress|pct }}</td>
+    <td class="small">{{ j.message }}</td><td class="nowrap small">{{ j.created_at|ts }}</td></tr>
+  {% else %}<tr><td colspan="6" class="muted">No jobs yet.</td></tr>{% endfor %}
+</table>
+
+<h2>Audit history</h2>
+<form method="get" action="/projects/{{ project.id }}/compare">
+<table>
+  <tr><th>Compare</th><th>Run</th><th>Mode</th><th>Status</th><th>Health</th><th>Findings</th><th>Started</th><th>Reports</th></tr>
+  {% for r in runs %}
+  <tr>
+    <td>{% if r.status == "succeeded" %}<input type="radio" name="a" value="{{ r.id }}"{% if loop.index == 2 %} checked{% endif %}> <input type="radio" name="b" value="{{ r.id }}"{% if loop.first %} checked{% endif %}>{% endif %}</td>
+    <td><a href="/projects/{{ project.id }}/runs/{{ r.id }}">Run {{ r.id }}</a></td><td>{{ r.mode }}</td>
+    <td><span class="pill st-{{ r.status }}">{{ r.status }}</span></td>
+    <td>{{ r.summary.scores.health if r.summary.scores else "—" }}</td><td>{{ r.summary.finding_count if r.summary.finding_count is defined else "—" }}</td>
+    <td class="nowrap small">{{ r.started_at|ts }}</td>
+    <td class="small">{% if r.status == "succeeded" %}<a href="/projects/{{ project.id }}/runs/{{ r.id }}/report.pdf">PDF</a> · <a href="/projects/{{ project.id }}/runs/{{ r.id }}/report.html">HTML</a> · <a href="/projects/{{ project.id }}/runs/{{ r.id }}/report.xlsx">Excel</a>{% endif %}</td>
+  </tr>
+  {% else %}<tr><td colspan="8" class="muted">No audits yet.</td></tr>{% endfor %}
+</table>
+{% if runs|length > 1 %}<p><button class="secondary" type="submit">Compare selected runs (older ◦ newer)</button></p>{% endif %}
+</form>
+{% endblock %}

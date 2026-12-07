@@ -444,7 +444,7 @@ def test_golden_deliverables_envelope_end_to_end(tmp_path: Path) -> None:
     assert "Prepared for <strong>Example Corp</strong>" in html
     assert "Meridian Search Advisory" in html
     assert "--brand-navy: #0f766e;" in html
-    assert "#1e3a5f" not in html.lower()
+    assert "#141414" not in html.lower()
 
     # H6: dotfile .htaccess, empty-content filename fallback, and list code_fix all rendered
     assert "Redirect 301 /docs/v1 https://example.com/docs/latest" in html
@@ -678,7 +678,7 @@ def test_h3_keyword_mix_svg_numeric_opportunity_scores_100_and_5_scales() -> Non
 def test_h4_l5_contrast_helper_meta_override_and_invalid_accent_warning(
     tmp_path: Path, capsys: pytest.CaptureFixture
 ) -> None:
-    assert google_report._contrast_text_color("#1e3a5f") == "#ffffff"
+    assert google_report._contrast_text_color("#141414") == "#ffffff"
     assert google_report._contrast_text_color("#0f766e") == "#ffffff"
     assert google_report._contrast_text_color("#facc15") == "#111827"
     assert google_report._contrast_text_color("#ffffff") == "#111827"

@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Error {{ status }}{% endblock %}
+{% block content %}
+<h1>{% if status == 404 %}Not found{% elif status == 403 %}Not allowed{% else %}Something went wrong{% endif %}</h1>
+<div class="alert bad">{{ detail }}</div>
+<p><a class="btn secondary" href="/">Back to websites</a></p>
+{% endblock %}

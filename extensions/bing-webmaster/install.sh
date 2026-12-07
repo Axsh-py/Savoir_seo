@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Claude SEO: Bing Webmaster + IndexNow extension installer.
+# Savoir SEO: Bing Webmaster + IndexNow extension installer.
 #
 # Stores the Bing Webmaster Tools API key + IndexNow host key in
-# ~/.config/claude-seo/bing-webmaster.json (0600, atomic) for the seo-bing
+# ~/.config/savoir-seo/bing-webmaster.json (0600, atomic) for the seo-bing
 # skill, which wraps scripts/bing_webmaster.py and scripts/indexnow_submit.py.
 # Credentials are kept out of ~/.claude/settings.json.
 #
@@ -16,11 +16,11 @@ set -euo pipefail
 
 main() {
     SKILL_DIR="${HOME}/.claude/skills"
-    CONFIG_DIR="${CLAUDE_SEO_PROFILE_DIR:-${HOME}/.config/claude-seo}"
+    CONFIG_DIR="${SAVOIR_SEO_PROFILE_DIR:-${HOME}/.config/savoir-seo}"
     CONFIG_JSON="${CONFIG_DIR}/bing-webmaster.json"
 
     echo "════════════════════════════════════════"
-    echo "║ Claude SEO: Bing Webmaster + IndexNow ║"
+    echo "║ Savoir SEO: Bing Webmaster + IndexNow ║"
     echo "════════════════════════════════════════"
 
     command -v python3 >/dev/null 2>&1 || { echo "✗ Python 3 required."; exit 1; }
@@ -42,21 +42,21 @@ main() {
         if [ -n "${_OWN_ROOT}" ] && [ -d "${_OWN_ROOT}/skills/seo" ] && [ -f "${_OWN_ROOT}/.claude-plugin/plugin.json" ]; then
             INSTALL_MODE="plugin"; PLUGIN_ROOT="${_OWN_ROOT}"
         else
-            _GLOB_MATCH=$(ls -d "${HOME}/.claude/plugins/cache/"*/claude-seo/*/skills/seo 2>/dev/null | tail -n1 || true)
+            _GLOB_MATCH=$(ls -d "${HOME}/.claude/plugins/cache/"*/savoir-seo/*/skills/seo 2>/dev/null | tail -n1 || true)
             if [ -n "${_GLOB_MATCH}" ] && [ -d "${_GLOB_MATCH}" ]; then
                 INSTALL_MODE="plugin"; PLUGIN_ROOT="$(cd "${_GLOB_MATCH}/../.." >/dev/null 2>&1 && pwd)"
             fi
         fi
     fi
     if [ -z "${INSTALL_MODE}" ]; then
-        echo "✗ claude-seo base not installed (no plugin install and no ~/.claude/skills/seo)."
+        echo "✗ savoir-seo base not installed (no plugin install and no ~/.claude/skills/seo)."
         exit 1
     fi
     if [ "${INSTALL_MODE}" = "plugin" ]; then
-        echo "✓ claude-seo plugin detected: storing keys only."
+        echo "✓ savoir-seo plugin detected: storing keys only."
         if [ ! -f "${PLUGIN_ROOT}/skills/seo-bing/SKILL.md" ]; then
             echo "! This plugin version does not ship the seo-bing skill yet."
-            echo "  Update the claude-seo plugin, then /seo bing will load."
+            echo "  Update the savoir-seo plugin, then /seo bing will load."
         fi
     fi
 
@@ -75,23 +75,23 @@ main() {
         # manual-install path. In a basic regular expression "$" is literal
         # unless it ends the expression, so the token needs no escaping.
         mkdir -p "${SKILL_DIR}/seo-bing"
-        sed -e 's#"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo"#"$HOME/.claude/skills/seo/scripts/claude-seo"#g' \
+        sed -e 's#"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo"#"$HOME/.claude/skills/seo/scripts/savoir-seo"#g' \
             "${SOURCE_DIR}/skills/seo-bing/SKILL.md" > "${SKILL_DIR}/seo-bing/SKILL.md"
         echo "✓ Installed skill: ${SKILL_DIR}/seo-bing/SKILL.md"
     fi
 
-    # Credentials go to ~/.config/claude-seo/bing-webmaster.json (0600, atomic)
+    # Credentials go to ~/.config/savoir-seo/bing-webmaster.json (0600, atomic)
     # rather than ~/.claude/settings.json. Env vars BING_WEBMASTER_API_KEY,
     # INDEXNOW_KEY, and INDEXNOW_KEY_LOCATION still take precedence when set.
     mkdir -p "$(dirname "${CONFIG_JSON}")"
 
-    CLAUDE_SEO_SECRET="${BING_KEY}" CLAUDE_SEO_INDEXNOW_KEY="${INDEXNOW_KEY}" python3 - "${CONFIG_JSON}" "${INDEXNOW_LOC}" <<'PY'
+    SAVOIR_SEO_SECRET="${BING_KEY}" SAVOIR_SEO_INDEXNOW_KEY="${INDEXNOW_KEY}" python3 - "${CONFIG_JSON}" "${INDEXNOW_LOC}" <<'PY'
 import json, os, sys, tempfile
 
 path = sys.argv[1]
 idx_loc = sys.argv[2] if len(sys.argv) > 2 else ""
-bing = os.environ.get("CLAUDE_SEO_SECRET", "")
-idx_key = os.environ.get("CLAUDE_SEO_INDEXNOW_KEY", "")
+bing = os.environ.get("SAVOIR_SEO_SECRET", "")
+idx_key = os.environ.get("SAVOIR_SEO_INDEXNOW_KEY", "")
 data = {}
 if os.path.exists(path):
     try:

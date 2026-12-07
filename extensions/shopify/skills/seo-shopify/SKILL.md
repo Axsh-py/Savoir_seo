@@ -3,7 +3,7 @@ name: seo-shopify
 description: "Uncapped, sitemap-complete crawl of a Shopify storefront using the merchant's Crawler Access signature from a project-local .shopify-env, feeding the standard seo-audit pipeline. Use when the user says 'Shopify audit', 'crawl the whole store', 'Crawler access', 'signature-agent', 'web-bot-auth', 'rate limited while crawling', or audits a host listed in .shopify-env."
 metadata:
   original_author: Nordalux
-  version: "2.7.1"
+  version: "1.0.0"
 compatibility: "Requires a Shopify store the user administers (the signature is minted in the store's admin) and a .shopify-env file in the folder the audit runs from. Without it, seo-audit runs unchanged."
 ---
 
@@ -44,7 +44,7 @@ Business-type detection, subagent delegation, scoring and reports stay as
 ## Step 1: decide the mode
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run shopify_env.py precheck <url>
+"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run shopify_env.py precheck <url>
 ```
 
 Always exits 0 and always prints JSON. Read `mode`:
@@ -67,7 +67,7 @@ higher limits. Tell the user to copy the three values again from the Shopify adm
 ## Step 2: crawl
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run shopify_crawl.py <url> --out ./crawl
+"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run shopify_crawl.py <url> --out ./crawl
 ```
 
 No `--max-pages`. A signed crawl covers the complete sitemap; a cap applies only when

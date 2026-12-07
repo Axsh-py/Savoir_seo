@@ -336,7 +336,7 @@ def test_trailing_slash_preserved_on_fetch_and_normalized_for_dedup() -> None:
 
 
 def test_robots_hardening_claudeseo_ua_redirect_hop_and_5xx_fail_closed() -> None:
-    # 1. ClaudeSEO-specific Disallow + redirect to disallowed path must never fetch disallowed target.
+    # 1. SavoirSEO-specific Disallow + redirect to disallowed path must never fetch disallowed target.
     fetched: list[str] = []
     responses = {
         "https://example.com/": _html_resp(
@@ -346,7 +346,7 @@ def test_robots_hardening_claudeseo_ua_redirect_hop_and_5xx_fail_closed() -> Non
         "https://example.com/robots.txt": {
             "status": 200,
             "headers": {"Content-Type": "text/plain"},
-            "body": b"User-agent: ClaudeSEO\nDisallow: /secret/\n",
+            "body": b"User-agent: SavoirSEO\nDisallow: /secret/\n",
             "url": "https://example.com/robots.txt",
         },
         "https://example.com/bounce": _redirect_resp("/secret/hidden", "https://example.com/bounce"),

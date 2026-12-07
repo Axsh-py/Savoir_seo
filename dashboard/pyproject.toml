@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "savoir-seo-dashboard"
+version = "1.0.0"
+description = "Savoir SEO hosted dashboard: multi-website audits, reports and AI Audit + Fix."
+requires-python = ">=3.11,<3.15"
+license = { text = "MIT" }
+authors = [{ name = "Savoir Privé Properties" }]
+dependencies = [
+  "fastapi==0.165.0", "starlette==1.10.0", "uvicorn==0.55.0", "Jinja2==3.1.6",
+  "python-multipart==0.0.34", "cryptography==51.0.0", "pydantic==2.14.4", "anyio==4.16.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest==9.2.0", "httpx==0.29.0"]
+
+[project.scripts]
+savoir-seo-dashboard = "savoir_dashboard.cli:main"
+
+[tool.setuptools]
+packages = ["savoir_dashboard", "savoir_dashboard.engine"]
+
+[tool.setuptools.package-data]
+savoir_dashboard = ["templates/*.html", "static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -26,7 +26,7 @@ blog), run a bounded Audit Mode pass instead of an O(N^2) pairwise SERP matrix:
    (plus `homepage.json` and sitemap discovery output)
    instead of re-fetching pages. If `output_dir/raw/keyword-discovery.json` was
    not already generated in Stage 0, run
-   `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run keyword_discover.py --crawl output_dir/raw/crawl-summary.json --json`
+   `"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run keyword_discover.py --crawl output_dir/raw/crawl-summary.json --json`
    (never add `--autocomplete` on your own: it sends site-derived seed keywords to
    suggestqueries.google.com and ac.duckduckgo.com, so pass it only when your
    prompt states that the user agreed in this conversation to send keywords to

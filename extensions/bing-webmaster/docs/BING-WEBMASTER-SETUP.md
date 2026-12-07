@@ -4,9 +4,9 @@
 
 1. **Bing Webmaster Tools API**: inbound links, crawl stats, search
    keywords, and competitor link comparison via
-   `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run bing_webmaster.py` (already shipped with claude-seo).
+   `"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run bing_webmaster.py` (already shipped with savoir-seo).
 2. **IndexNow URL submission** for Amazon, Bing, Naver, Seznam.cz,
-   Yandex, and Yep via `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run indexnow_submit.py`.
+   Yandex, and Yep via `"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run indexnow_submit.py`.
 3. A unified `seo-bing` skill that routes the right command at the
    right script.
 
@@ -17,7 +17,7 @@
 .\extensions\bing-webmaster\install.ps1
 ```
 
-The `seo-bing` skill ships with the claude-seo plugin, so on a plugin install
+The `seo-bing` skill ships with the savoir-seo plugin, so on a plugin install
 the installer only stores your keys; run it from the plugin or repository
 folder. On a manual install (`~/.claude/skills/seo`) it also copies the skill
 with its launcher path set for that layout.
@@ -30,9 +30,9 @@ You'll be prompted for:
 
 Both groups can be left blank if you only want one. The installer writes
 only the credentials you provide atomically to
-`~/.config/claude-seo/bing-webmaster.json` (mode `0600` on Unix; restricted
+`~/.config/savoir-seo/bing-webmaster.json` (mode `0600` on Unix; restricted
 to your Windows user SID via `icacls` on Windows), never into
-`~/.claude/settings.json`. Set `CLAUDE_SEO_PROFILE_DIR` to use a different
+`~/.claude/settings.json`. Set `SAVOIR_SEO_PROFILE_DIR` to use a different
 config directory. Environment variables (`BING_WEBMASTER_API_KEY`,
 `INDEXNOW_KEY`, and `INDEXNOW_KEY_LOCATION`) still override the file when set.
 
@@ -61,7 +61,7 @@ guarantee indexing speed.
 ./extensions/bing-webmaster/uninstall.sh
 ```
 
-`uninstall.sh` removes `~/.config/claude-seo/bing-webmaster.json`, clears any
+`uninstall.sh` removes `~/.config/savoir-seo/bing-webmaster.json`, clears any
 legacy keys from `~/.claude/settings.json`, and, on a manual install, removes
 the copied skill. On a plugin install the skill stays, because the plugin
 provides it.
@@ -69,7 +69,7 @@ provides it.
 PowerShell manual removal (skip the first line on a plugin install):
 ```powershell
 Remove-Item -Recurse -Force "$HOME\.claude\skills\seo-bing" -ErrorAction SilentlyContinue
-Remove-Item -Force "$HOME\.config\claude-seo\bing-webmaster.json" -ErrorAction SilentlyContinue
+Remove-Item -Force "$HOME\.config\savoir-seo\bing-webmaster.json" -ErrorAction SilentlyContinue
 ```
 
 If you previously installed an older version that stored keys in

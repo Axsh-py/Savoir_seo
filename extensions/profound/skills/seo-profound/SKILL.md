@@ -2,7 +2,7 @@
 name: seo-profound
 description: Profound LLM citation tracker (extension). Time-series brand citation rates across ChatGPT, Perplexity, and other LLMs. Pairs with seo-seranking for triangulated AI visibility coverage.
 metadata:
-  version: "2.7.1"
+  version: "1.0.0"
 compatibility: "Requires a Profound API key (set PROFOUND_API_KEY by running extensions/profound/install.sh)."
 ---
 
@@ -16,8 +16,8 @@ are first-class.
 ## Prerequisites
 
 - Run `extensions/profound/install.sh` or `install.ps1`.
-- Profound API key (stored in `~/.config/claude-seo/profound.json` or `PROFOUND_API_KEY` env var).
-- Before any tool call, verify configuration with `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run --extension profound profound_auth.py --status`. Never read `~/.claude/settings.json` or `~/.config/claude-seo/profound.json` directly into context.
+- Profound API key (stored in `~/.config/savoir-seo/profound.json` or `PROFOUND_API_KEY` env var).
+- Before any tool call, verify configuration with `"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run --extension profound profound_auth.py --status`. Never read `~/.claude/settings.json` or `~/.config/savoir-seo/profound.json` directly into context.
 
 ## Routing
 
@@ -37,8 +37,8 @@ other hosts, and prints the JSON response. Never pass the key as an argument
 and never read or print the credential file.
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run --extension profound profound_api.py GET /v1/org/categories
-"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run --extension profound profound_api.py POST /v2/reports/citations --data '{"category_id": "<uuid>", "start_date": "2026-06-09", "end_date": "2026-06-15"}'
+"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run --extension profound profound_api.py GET /v1/org/categories
+"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run --extension profound profound_api.py POST /v2/reports/citations --data '{"category_id": "<uuid>", "start_date": "2026-06-09", "end_date": "2026-06-15"}'
 ```
 
 - `GET` works on any `/v1` or `/v2` path; add query parameters with repeated `--param key=value`.

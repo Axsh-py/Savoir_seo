@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Websites{% endblock %}
+{% block content %}
+<h1>Websites</h1>
+<p class="sub">Each website is a separate project with its own audits, reports, credentials, members and fix jobs.</p>
+{% if not ai.available %}<div class="alert">AI fixes are unavailable on this server: {{ ai.reason }} Audits and reports still work.</div>{% endif %}
+<div class="grid">
+{% for row in projects %}
+  <div class="card">
+    <h3 class="flush"><a href="/projects/{{ row.p.id }}">{{ row.p.name }}</a></h3>
+    <div class="url">{{ row.p.base_url }}</div>
+    <p class="small muted">Stack: {{ row.p.stack or "not detected yet" }} · your role: {{ row.p.role }}</p>
+    {% if row.last %}
+      <div class="kpis"><div class="kpi"><b>{{ row.summary.scores.health }}</b><span>health</span></div>
+      <div class="kpi"><b>{{ row.summary.finding_count }}</b><span>findings</span></div></div>
+      <p class="small muted">Last audit {{ row.last.started_at|ts }} ({{ row.last.mode }})</p>
+    {% else %}<p class="small muted">No audit yet.</p>{% endif %}
+    {% if row.active %}<p class="small"><span class="pill st-running">{{ row.active }} job(s) active</span></p>{% endif %}
+  </div>
+{% else %}
+  <div class="card"><p class="flush">No websites yet. Add the first one below.</p></div>
+{% endfor %}
+</div>
+<h2>Add website</h2>
+<div class="card">
+  {% if error %}<div class="alert bad">{{ error }}</div>{% endif %}
+  <form method="post" action="/projects">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="row">
+      <div><label for="name">Name</label><input id="name" type="text" name="name" placeholder="Savoir Privé Properties" maxlength="120"></div>
+      <div><label for="base_url">Website URL</label><input id="base_url" type="url" name="base_url" placeholder="https://www.example.com/" required></div>
+      <div class="shrink"><button type="submit">Add website</button></div>
+    </div>
+    <p class="small muted">Public URLs work on any stack (Next.js, React Router, WordPress, Shopify, static). Local or private addresses must also be allowed by an administrator.</p>
+  </form>
+</div>
+{% endblock %}

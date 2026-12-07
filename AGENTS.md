@@ -1,4 +1,4 @@
-# Claude SEO: Multi-Platform Agent Instructions
+# Savoir SEO: Multi-Platform Agent Instructions
 
 > For **Cursor**, **Cursor Cloud Agents**, **Google Antigravity**, **Gemini CLI**,
 > **Grok Build**,
@@ -13,7 +13,7 @@ Every skill in `skills/*/SKILL.md` is authored to a portable subset of the
 Claude Code skill spec. Validate compatibility with your harness via:
 
 ```bash
-./scripts/claude-seo run portability_check.py
+./scripts/savoir-seo run portability_check.py
 ```
 
 The check confirms each `SKILL.md` has the minimum frontmatter every harness
@@ -23,7 +23,7 @@ descriptive comments) that other harnesses may ignore but do not reject.
 
 ### Per-harness notes
 
-| Harness | How to load claude-seo |
+| Harness | How to load savoir-seo |
 |---|---|
 | **Cursor** | Symlink or copy `skills/` and `agents/` into `.cursor/rules/`. Commands are invoked as text prompts; the harness reads `SKILL.md` body as system context. |
 | **Cursor Cloud Agents** | Push the repo; Cloud Agents read `AGENTS.md` automatically at session start. |
@@ -36,7 +36,7 @@ descriptive comments) that other harnesses may ignore but do not reject.
 
 ### Tool-name compatibility
 
-Where claude-seo skills mention Claude Code tools (`Read`, `Write`, `Edit`,
+Where savoir-seo skills mention Claude Code tools (`Read`, `Write`, `Edit`,
 `Bash`, `Glob`, `Grep`, `WebFetch`), each harness typically has an equivalent:
 
 | Claude Code | Codex | Cline | Aider | Cursor / Antigravity |
@@ -54,7 +54,7 @@ in case a recipe needs a specific call.
 
 ## Overview
 
-Claude SEO is a Tier 4 SEO analysis skill with 29 sub-skills (22 core + 1 orchestrator +
+Savoir SEO is a Tier 4 SEO analysis skill with 29 sub-skills (22 core + 1 orchestrator +
 1 framework integration + 5 extension mirrors), 20 sub-agents (16 core + 1 framework
 integration + 3 extension mirrors), and 70 Python execution scripts.
 
@@ -110,30 +110,30 @@ provide execution capabilities.
 **Running scripts directly** (Cursor doesn't have MCP):
 ```bash
 # Page fetching with SSRF protection
-./scripts/claude-seo run fetch_page.py https://example.com
+./scripts/savoir-seo run fetch_page.py https://example.com
 
 # HTML parsing for SEO elements
-./scripts/claude-seo run parse_html.py --url https://example.com
+./scripts/savoir-seo run parse_html.py --url https://example.com
 
 # PageSpeed Insights
-./scripts/claude-seo run pagespeed_check.py https://example.com --json
+./scripts/savoir-seo run pagespeed_check.py https://example.com --json
 
 # Drift baseline
-./scripts/claude-seo run drift_baseline.py https://example.com
+./scripts/savoir-seo run drift_baseline.py https://example.com
 
 # DataForSEO (requires credentials)
-DATAFORSEO_USERNAME=user DATAFORSEO_PASSWORD=pass ./scripts/claude-seo run dataforseo_merchant.py search "keyword"
+DATAFORSEO_USERNAME=user DATAFORSEO_PASSWORD=pass ./scripts/savoir-seo run dataforseo_merchant.py search "keyword"
 ```
 
 **Cursor Cloud gotchas:**
 - SSL certificates may not resolve for some domains. Investigate the certificate issue rather than disabling verification.
-- Run bundled tools through `claude-seo`; never call the venv interpreter directly.
+- Run bundled tools through `savoir-seo`; never call the venv interpreter directly.
 - Screenshots save to `/tmp/` not CWD. Check absolute paths.
 
 ## Using with Google Antigravity
 
 Antigravity discovers this project via `.claude-plugin/plugin.json`.
-Place the repo in `~/.gemini/antigravity/plugins/claude-seo/` or install via:
+Place the repo in `~/.gemini/antigravity/plugins/savoir-seo/` or install via:
 
 ```bash
 bash install.sh
@@ -183,7 +183,7 @@ extensions/                # 11 extensions. 5 MCP: DataForSEO, Firecrawl, Banana
 1. **Progressive Disclosure**: Read SKILL.md for routing, load references on demand
 2. **Industry Detection**: Auto-detect SaaS, e-commerce, local, publisher, agency
 3. **Security**: All scripts call `validate_url()` for SSRF protection
-4. **Config location**: `~/.config/claude-seo/` for API credentials, or the directory in `CLAUDE_SEO_PROFILE_DIR`
+4. **Config location**: `~/.config/savoir-seo/` for API credentials, or the directory in `SAVOIR_SEO_PROFILE_DIR`
 
 ## Credits
 

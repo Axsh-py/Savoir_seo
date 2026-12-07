@@ -32,7 +32,7 @@ def _get_windows_current_user_sid():
     """Resolve current Windows user SID via whoami /user /fo csv /nh."""
     if os.name != "nt":
         return None
-    env_sid = os.environ.get("CLAUDE_SEO_WIN_SID", "").strip()
+    env_sid = os.environ.get("SAVOIR_SEO_WIN_SID", "").strip()
     if env_sid and _WINDOWS_SID_RE.fullmatch(env_sid):
         return env_sid
     try:

@@ -501,7 +501,7 @@ def run_local(
         raise RuntimeError(node_err)
 
     selected_categories = categories or [CATEGORY_ID]
-    with tempfile.TemporaryDirectory(prefix="claude-seo-lighthouse-") as tmpdir:
+    with tempfile.TemporaryDirectory(prefix="savoir-seo-lighthouse-") as tmpdir:
         out_path = Path(tmpdir) / "lhr.json"
         with guarded_proxy() as proxy_url:
             cmd = build_local_cmd(
@@ -629,7 +629,7 @@ def main() -> None:
         elif args.api_key:
             print(
                 "Warning: --api-key on the command line is deprecated and visible in "
-                "process listings; prefer GOOGLE_API_KEY, ~/.config/claude-seo/google-api.json, "
+                "process listings; prefer GOOGLE_API_KEY, ~/.config/savoir-seo/google-api.json, "
                 "or --api-key-stdin.",
                 file=sys.stderr,
             )

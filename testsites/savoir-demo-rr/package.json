@@ -1,0 +1,21 @@
+{
+  "name": "savoir-demo-rr",
+  "private": true,
+  "type": "module",
+  "description": "Savoir SEO test site (React Router v7, prerendered). Contains seeded SEO issues for the Audit + Fix acceptance test.",
+  "scripts": {
+    "build": "react-router build",
+    "typecheck": "react-router typegen && tsc --noEmit"
+  },
+  "dependencies": {
+    "@react-router/node": "7.18.7",
+    "isbot": "5.2.5",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-router": "7.18.7"
+  },
+  "devDependencies": {
+    "@react-router/dev": "7.18.7",
+    "vite": "7.3.8"
+  }
+}

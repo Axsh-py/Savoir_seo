@@ -31,14 +31,14 @@ add to `~/.claude.json`:
 
 Scripted setup helper:
 ```bash
-printf '%s\n' "$GOOGLE_AI_API_KEY" | "${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run --extension banana setup_mcp.py --key-stdin
+printf '%s\n' "$GOOGLE_AI_API_KEY" | "${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run --extension banana setup_mcp.py --key-stdin
 ```
 
 ## Verifying Installation
 
 Run the validation script:
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run --extension banana validate_setup.py
+"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run --extension banana validate_setup.py
 ```
 
 Or check manually:

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# DataForSEO Extension Installer for Claude SEO
+# DataForSEO Extension Installer for Savoir SEO
 # Wraps everything in main() to prevent partial execution on network failure
 
 main() {
@@ -15,7 +15,7 @@ main() {
 
     echo "════════════════════════════════════════"
     echo "║   DataForSEO Extension - Installer   ║"
-    echo "║   For Claude SEO                     ║"
+    echo "║   For Savoir SEO                     ║"
     echo "════════════════════════════════════════"
     echo ""
 
@@ -28,19 +28,19 @@ main() {
         SEO_SKILL_DIR="${_PLUGIN_SEO_DIR}"
     fi
     if [ ! -d "${SEO_SKILL_DIR}" ]; then
-        _GLOB_MATCH=$(ls -d "${HOME}/.claude/plugins/cache/*/claude-seo/"*/skills/seo 2>/dev/null | tail -n1 || true)
+        _GLOB_MATCH=$(ls -d "${HOME}/.claude/plugins/cache/*/savoir-seo/"*/skills/seo 2>/dev/null | tail -n1 || true)
         [ -n "${_GLOB_MATCH}" ] && [ -d "${_GLOB_MATCH}" ] && SEO_SKILL_DIR="${_GLOB_MATCH}"
     fi
 
     # Check prerequisites
     if [ ! -d "${SEO_SKILL_DIR}" ]; then
-        echo "✗ Claude SEO is not installed."
+        echo "✗ Savoir SEO is not installed."
         echo "  Install it first:"
-        echo "    git clone --depth 1 --branch v2.7.1 https://github.com/AgriciDaniel/claude-seo.git"
-        echo "    bash claude-seo/install.sh"
+        echo "    Unpack the Savoir SEO package (savoir-seo-<version>.zip) and run its installer:"
+        echo "    bash savoir-seo/install.sh"
         exit 1
     fi
-    echo "✓ Claude SEO detected"
+    echo "✓ Savoir SEO detected"
 
     if ! command -v node >/dev/null 2>&1; then
         echo "✗ Node.js is required but not installed."
@@ -91,7 +91,7 @@ main() {
         SOURCE_DIR="${SCRIPT_DIR}/extensions/dataforseo"
     else
         echo "✗ Cannot find extension source files."
-        echo "  Run this script from the claude-seo repo: ./extensions/dataforseo/install.sh"
+        echo "  Run this script from the savoir-seo repo: ./extensions/dataforseo/install.sh"
         exit 1
     fi
 
@@ -99,13 +99,13 @@ main() {
     echo ""
     echo "→ Installing DataForSEO skill..."
     mkdir -p "${SKILL_DIR}"
-    sed -e 's#"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo"#"$HOME/.claude/skills/seo/scripts/claude-seo"#g' \
+    sed -e 's#"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo"#"$HOME/.claude/skills/seo/scripts/savoir-seo"#g' \
         "${SOURCE_DIR}/skills/seo-dataforseo/SKILL.md" > "${SKILL_DIR}/SKILL.md"
 
     # Install agent
     echo "→ Installing DataForSEO agent..."
     mkdir -p "${AGENT_DIR}"
-    sed -e 's#"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo"#"$HOME/.claude/skills/seo/scripts/claude-seo"#g' \
+    sed -e 's#"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo"#"$HOME/.claude/skills/seo/scripts/savoir-seo"#g' \
         "${SOURCE_DIR}/agents/seo-dataforseo.md" > "${AGENT_DIR}/seo-dataforseo.md"
 
     # Install field config
@@ -118,12 +118,12 @@ main() {
 
     # Credentials travel in the environment (never argv, never interpolated into the source string)
     # and the settings file is written atomically with 0600 permissions.
-    CLAUDE_SEO_USERNAME="${DFSE_USERNAME}" CLAUDE_SEO_SECRET="${DFSE_PASSWORD}" python3 - "${MCP_CONFIG_FILE}" "${FIELD_CONFIG_PATH}" <<'PY'
+    SAVOIR_SEO_USERNAME="${DFSE_USERNAME}" SAVOIR_SEO_SECRET="${DFSE_PASSWORD}" python3 - "${MCP_CONFIG_FILE}" "${FIELD_CONFIG_PATH}" <<'PY'
 import json, os, sys, tempfile
 
 settings_path, field_config = sys.argv[1:3]
-username = os.environ["CLAUDE_SEO_USERNAME"]
-password = os.environ["CLAUDE_SEO_SECRET"]
+username = os.environ["SAVOIR_SEO_USERNAME"]
+password = os.environ["SAVOIR_SEO_SECRET"]
 
 if os.path.exists(settings_path):
     try:

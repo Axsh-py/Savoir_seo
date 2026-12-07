@@ -12,7 +12,7 @@ source when the Lighthouse version moves.
 | Path | Notes |
 |---|---|
 | PSI API v5 | `category=AGENTIC_BROWSING` (enum in the v5 discovery doc; `agentic-browsing` also works). PSI ran Lighthouse 13.5.0 on HeadlessChrome 153 on 2026-09-23 and exposed WebMCP tools. |
-| Lighthouse CLI | `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run lighthouse_agentic.py <url> --local` (pins `lighthouse@13.5.0` and routes Chromium through `url_safety.py` and `browser_proxy.py`; Node 22.19+). |
+| Lighthouse CLI | `"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run lighthouse_agentic.py <url> --local` (pins `lighthouse@13.5.0` and routes Chromium through `url_safety.py` and `browser_proxy.py`; Node 22.19+). |
 | DevTools | Lighthouse panel, Chrome 150+. WebMCP audits need a browser with WebMCP enabled (origin trial or flag). |
 
 CrUX never provides these audits: they are lab-only.
@@ -97,7 +97,7 @@ imperative tools, that also turns `webmcp-schema-validity` from N/A into a
 counted audit, which scores 0.5 (a failure) if any parameter lacks a
 description. Annotate fully or not at all.
 
-Worked example, claude-seo.md on 2026-09-23 (PSI, mobile and desktop): 4
+Worked example, savoir-seo.md on 2026-09-23 (PSI, mobile and desktop): 4
 imperative tools registered, one form without annotations, no catalog. Result
 **4/4** with 2 informative audits. When a run shows 5/5, form coverage was
 counted, meaning every form on that page carried an annotation (or the

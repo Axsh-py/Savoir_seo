@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Sign in{% endblock %}
+{% block content %}
+<div class="login">
+  <div class="wordmark-box"><span class="wordmark">SAVOIR<small>SEO</small></span></div>
+  <div class="card">
+    <h2 class="flush">Sign in</h2>
+    {% if error %}<div class="alert bad">{{ error }}</div>{% endif %}
+    <form method="post" action="/login">
+      <label for="email">Email</label><input id="email" type="email" name="email" autocomplete="username" required>
+      <label for="password">Password</label><input id="password" type="password" name="password" autocomplete="current-password" required>
+      <p><button type="submit">Sign in</button></p>
+    </form>
+  </div>
+</div>
+{% endblock %}

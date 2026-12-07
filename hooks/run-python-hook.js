@@ -19,7 +19,7 @@ const PRETOOL_GUARD_SCRIPT = "pretool-guard.py";
 const FILE_TOOLS = new Set(["Read", "Write", "Edit", "MultiEdit", "NotebookEdit", "Grep", "Glob"]);
 const SEARCH_TOOLS = new Set(["Grep", "Glob"]);
 const MAX_STDIN_BYTES = 16 * 1024 * 1024;
-const PROBE_SENTINEL = "CLAUDE_SEO_PY_OK";
+const PROBE_SENTINEL = "SAVOIR_SEO_PY_OK";
 // Oldest Python that can parse the hook scripts (from __future__ import annotations).
 const MIN_PYTHON = [3, 7];
 // Filesystems that are case-insensitive by default; mirrors _norm_compare in pretool-guard.py.
@@ -134,7 +134,7 @@ function protectedHomeTargets() {
   const homeNorms = new Set(homeVariants.map(normCompare));
   const protectedDirs = [];
   for (const h of homeVariants) {
-    const cfgDir = path.join(h, ".config", "claude-seo");
+    const cfgDir = path.join(h, ".config", "savoir-seo");
     for (const dvar of uniqueList([path.resolve(cfgDir), resolveRealPath(cfgDir)])) {
       const dnorm = normCompare(dvar);
       if (!homeNorms.has(dnorm) && path.dirname(dvar) !== dvar) {
@@ -143,11 +143,11 @@ function protectedHomeTargets() {
     }
   }
 
-  for (const envName of ["CLAUDE_SEO_PROFILE_DIR", "CLAUDE_SEO_CONFIG_DIR"]) {
+  for (const envName of ["SAVOIR_SEO_PROFILE_DIR", "SAVOIR_SEO_CONFIG_DIR"]) {
     const rawDir = (process.env[envName] || "").trim();
     if (rawDir && !(rawDir.startsWith("~") && rawDir.length > 1 && rawDir[1] !== "/" && rawDir[1] !== "\\")) {
       const expandedDir = expandTilde(rawDir, homeDir);
-      if (envName === "CLAUDE_SEO_CONFIG_DIR" || path.isAbsolute(expandedDir)) {
+      if (envName === "SAVOIR_SEO_CONFIG_DIR" || path.isAbsolute(expandedDir)) {
         const dirVariants = uniqueList([
           path.resolve(expandedDir),
           resolveRealPath(expandedDir),
@@ -192,7 +192,7 @@ function searchTargetsProtectedStore(toolName, toolInput) {
   const keys = toolName === "Grep" ? ["glob"] : ["pattern", "glob"];
   for (const key of keys) {
     const val = toolInput[key];
-    if (typeof val === "string" && /(shopify-env[*?. ]*(?:$|[\\/,}:])|\.config[\\/]+claude-seo)/i.test(val)) {
+    if (typeof val === "string" && /(shopify-env[*?. ]*(?:$|[\\/,}:])|\.config[\\/]+savoir-seo)/i.test(val)) {
       return val;
     }
   }
@@ -244,7 +244,7 @@ function checkCredentialStoreFast(toolName, toolInput) {
       return {
         decision: "block",
         reason:
-          `Direct ${toolName} pattern '${matchedPattern}' targets isolated claude-seo or ` +
+          `Direct ${toolName} pattern '${matchedPattern}' targets isolated savoir-seo or ` +
           ".shopify-env credential stores.",
       };
     }
@@ -324,7 +324,7 @@ function checkCredentialStoreFast(toolName, toolInput) {
             decision: "block",
             reason:
               `Direct ${toolName} access to '${rawPath}' is blocked: files under ` +
-              "~/.config/claude-seo/, $CLAUDE_SEO_PROFILE_DIR, or $CLAUDE_SEO_CONFIG_DIR are isolated " +
+              "~/.config/savoir-seo/, $SAVOIR_SEO_PROFILE_DIR, or $SAVOIR_SEO_CONFIG_DIR are isolated " +
               "credential/config stores. Use the bundled auth status scripts instead of reading secrets into context.",
           };
         }
@@ -357,10 +357,10 @@ function stripWrappingQuotes(value) {
 
 function pythonCandidates() {
   const candidates = [];
-  if (process.env.CLAUDE_SEO_PYTHON) {
+  if (process.env.SAVOIR_SEO_PYTHON) {
     candidates.push({
-      label: "CLAUDE_SEO_PYTHON",
-      exe: stripWrappingQuotes(process.env.CLAUDE_SEO_PYTHON),
+      label: "SAVOIR_SEO_PYTHON",
+      exe: stripWrappingQuotes(process.env.SAVOIR_SEO_PYTHON),
       args: [],
     });
   }
@@ -459,7 +459,7 @@ function runPythonHook(hookScript, hookArgs, spawnOpts, failClosed = false) {
     if (failClosed && result.status !== 0 && result.status !== 2) {
       // Claude Code blocks a tool call only on exit 2; any other failure of a gate must still block.
       console.error(
-        `Blocked by claude-seo PreToolUse guard: ${path.basename(hookScript)} failed ` +
+        `Blocked by savoir-seo PreToolUse guard: ${path.basename(hookScript)} failed ` +
           `(exit ${result.status}), failing closed.`,
       );
       process.exit(2);
@@ -468,8 +468,8 @@ function runPythonHook(hookScript, hookArgs, spawnOpts, failClosed = false) {
   }
 
   console.error(
-    `Claude SEO hook could not find Python ${MIN_PYTHON.join(".")} or newer. ` +
-      "Tried CLAUDE_SEO_PYTHON, py -3, python3, python.",
+    `Savoir SEO hook could not find Python ${MIN_PYTHON.join(".")} or newer. ` +
+      "Tried SAVOIR_SEO_PYTHON, py -3, python3, python.",
   );
   process.exit(errorExitCode);
 }
@@ -477,7 +477,7 @@ function runPythonHook(hookScript, hookArgs, spawnOpts, failClosed = false) {
 function handlePretoolGuard(hookScript, hookArgs, stdinText, overflow) {
   if (overflow) {
     console.error(
-      `Blocked by claude-seo PreToolUse guard: stdin payload exceeded ${MAX_STDIN_BYTES} bytes.`,
+      `Blocked by savoir-seo PreToolUse guard: stdin payload exceeded ${MAX_STDIN_BYTES} bytes.`,
     );
     process.exit(2);
   }
@@ -490,20 +490,20 @@ function handlePretoolGuard(hookScript, hookArgs, stdinText, overflow) {
     event = JSON.parse(stdinText);
   } catch (_err) {
     console.error(
-      "Blocked by claude-seo PreToolUse guard: Malformed PreToolUse JSON payload.",
+      "Blocked by savoir-seo PreToolUse guard: Malformed PreToolUse JSON payload.",
     );
     process.exit(2);
   }
 
   if (!event || typeof event !== "object" || Array.isArray(event)) {
     console.error(
-      "Blocked by claude-seo PreToolUse guard: Malformed PreToolUse event: expected a JSON object.",
+      "Blocked by savoir-seo PreToolUse guard: Malformed PreToolUse event: expected a JSON object.",
     );
     process.exit(2);
   }
   if (typeof event.tool_name !== "string" || !event.tool_name.trim()) {
     console.error(
-      "Blocked by claude-seo PreToolUse guard: Malformed PreToolUse event: tool_name must be a non-empty string.",
+      "Blocked by savoir-seo PreToolUse guard: Malformed PreToolUse event: tool_name must be a non-empty string.",
     );
     process.exit(2);
   }
@@ -523,7 +523,7 @@ function handlePretoolGuard(hookScript, hookArgs, stdinText, overflow) {
       return;
     }
     if (decision === "block") {
-      console.error(`Blocked by claude-seo PreToolUse guard: ${reason}`);
+      console.error(`Blocked by savoir-seo PreToolUse guard: ${reason}`);
       process.exit(2);
     }
     if (decision === "ask") {

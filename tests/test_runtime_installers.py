@@ -10,12 +10,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_unix_installer_delegates_to_runtime_without_global_pip() -> None:
     text = (ROOT / "install.sh").read_text(encoding="utf-8")
-    assert '"${SKILL_DIR}/scripts/claude-seo" setup' in text
+    assert '"${SKILL_DIR}/scripts/savoir-seo" setup' in text
     assert "pip install --user" not in text
     assert "python3 -m venv" not in text
-    assert '"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run' in text
-    assert '"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" setup' in text
-    assert '"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" doctor' in text
+    assert '"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run' in text
+    assert '"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" setup' in text
+    assert '"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" doctor' in text
     assert '"${runtime_status}" -ne 0 ] && [ "${runtime_status}" -ne 10' in text
     assert 'find "${HOME}/.claude/skills"' not in text
 
@@ -36,11 +36,11 @@ def test_windows_installer_delegates_to_runtime_without_path_mutation() -> None:
     os.name != "posix", reason="the executable bit is a POSIX mode bit; Windows has none"
 )
 def test_launcher_is_executable() -> None:
-    assert (ROOT / "scripts/claude-seo").stat().st_mode & 0o100
+    assert (ROOT / "scripts/savoir-seo").stat().st_mode & 0o100
 
 
 def test_launcher_uses_safe_exec() -> None:
-    text = (ROOT / "scripts/claude-seo").read_text(encoding="utf-8")
-    assert 'exec "${CLAUDE_SEO_PYTHON}" "${runtime}" "$@"' in text
+    text = (ROOT / "scripts/savoir-seo").read_text(encoding="utf-8")
+    assert 'exec "${SAVOIR_SEO_PYTHON}" "${runtime}" "$@"' in text
     assert 'exec "$@" "${runtime}" "${script_args[@]+"${script_args[@]}"}"' in text
     assert "eval " not in text

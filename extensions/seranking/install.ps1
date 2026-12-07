@@ -1,9 +1,9 @@
-# Claude SEO - SE Ranking extension installer (Windows / PowerShell).
+# Savoir SEO - SE Ranking extension installer (Windows / PowerShell).
 $ErrorActionPreference = "Stop"
 
 function Resolve-Python {
     $candidates = @()
-    if ($env:CLAUDE_SEO_PYTHON) { $candidates += @{ Exe = $env:CLAUDE_SEO_PYTHON; Args = @() } }
+    if ($env:SAVOIR_SEO_PYTHON) { $candidates += @{ Exe = $env:SAVOIR_SEO_PYTHON; Args = @() } }
     $candidates += @(
         @{ Exe = 'py'; Args = @('-3') },
         @{ Exe = 'python3'; Args = @() },
@@ -19,12 +19,12 @@ function Resolve-Python {
             }
         } catch { } finally { $ErrorActionPreference = "Stop" }
     }
-    throw "Python 3 is required (tried CLAUDE_SEO_PYTHON, py -3, python3, python)."
+    throw "Python 3 is required (tried SAVOIR_SEO_PYTHON, py -3, python3, python)."
 }
 $PyCmd = Resolve-Python
 
 $SkillDir = Join-Path $HOME ".claude/skills"
-$ConfigDir = if ($env:CLAUDE_SEO_PROFILE_DIR) { $env:CLAUDE_SEO_PROFILE_DIR } else { Join-Path $HOME ".config/claude-seo" }
+$ConfigDir = if ($env:SAVOIR_SEO_PROFILE_DIR) { $env:SAVOIR_SEO_PROFILE_DIR } else { Join-Path $HOME ".config/savoir-seo" }
 $ConfigJson = Join-Path $ConfigDir "seranking.json"
 $SourceDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 
@@ -44,7 +44,7 @@ if (Test-Path (Join-Path $SkillDir "seo")) {
     # An installed plugin wins over this checkout: a clone made only to run
     # this installer has no runtime, so a skill pointing at it cannot run.
     # Versions sort numerically, so 2.10.0 is newer than 2.9.0.
-    $Cached = Get-ChildItem -Path (Join-Path $HOME ".claude/plugins/cache/*/claude-seo/*/skills/seo") -Directory -ErrorAction SilentlyContinue |
+    $Cached = Get-ChildItem -Path (Join-Path $HOME ".claude/plugins/cache/*/savoir-seo/*/skills/seo") -Directory -ErrorAction SilentlyContinue |
         Sort-Object -Property @{ Expression = {
             $Parsed = $null
             if ([version]::TryParse(($_.Parent.Parent.Name -replace '^v', ''), [ref]$Parsed)) { $Parsed } else { [version]'0.0' }
@@ -59,13 +59,13 @@ if (Test-Path (Join-Path $SkillDir "seo")) {
     }
 }
 if (-not $InstallMode) {
-    throw "claude-seo not installed (no plugin install, no ~/.claude/skills/seo, and this checkout has no runtime). Install the claude-seo plugin, or run install.ps1 from the repository root, then rerun this installer."
+    throw "savoir-seo not installed (no plugin install, no ~/.claude/skills/seo, and this checkout has no runtime). Install the savoir-seo plugin, or run install.ps1 from the repository root, then rerun this installer."
 }
 if ($InstallMode -eq "plugin") {
     if (Test-Path (Join-Path $PluginRoot "skills/seo-seranking/SKILL.md")) {
-        Write-Host "claude-seo plugin detected (bundled seo-seranking skill): storing keys only."
+        Write-Host "savoir-seo plugin detected (bundled seo-seranking skill): storing keys only."
     } else {
-        Write-Host "claude-seo plugin detected: installing personal seo-seranking skill and storing keys."
+        Write-Host "savoir-seo plugin detected: installing personal seo-seranking skill and storing keys."
     }
 }
 
@@ -81,7 +81,7 @@ if ($InstallMode -eq "manual") {
     New-Item -ItemType Directory -Path $ExtScripts -Force | Out-Null
     # Same rewrite the main installer applies; Claude Code's Bash tool expands $HOME on Windows too.
     $Doc = [System.IO.File]::ReadAllText((Join-Path $SourceDir "skills/seo-seranking/SKILL.md"))
-    $Doc = $Doc.Replace('"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo"', '"$HOME/.claude/skills/seo/scripts/claude-seo"')
+    $Doc = $Doc.Replace('"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo"', '"$HOME/.claude/skills/seo/scripts/savoir-seo"')
     [System.IO.File]::WriteAllText((Join-Path $SkillTarget "SKILL.md"), $Doc, (New-Object System.Text.UTF8Encoding $false))
     $AuthSrc = Join-Path $SourceDir "scripts/seranking_auth.py"
     Copy-Item -Path $AuthSrc -Destination (Join-Path $SkillScripts "seranking_auth.py") -Force
@@ -96,9 +96,9 @@ if ($InstallMode -eq "manual") {
     $SkillTarget = Join-Path $SkillDir "seo-seranking"
     $SkillScripts = Join-Path $SkillTarget "scripts"
     New-Item -ItemType Directory -Path $SkillScripts -Force | Out-Null
-    $PluginLauncher = ($PluginRoot.Replace('\', '/').TrimEnd('/')) + "/scripts/claude-seo"
+    $PluginLauncher = ($PluginRoot.Replace('\', '/').TrimEnd('/')) + "/scripts/savoir-seo"
     $Doc = [System.IO.File]::ReadAllText((Join-Path $SourceDir "skills/seo-seranking/SKILL.md"))
-    $Doc = $Doc.Replace('"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo"', '"' + $PluginLauncher + '"')
+    $Doc = $Doc.Replace('"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo"', '"' + $PluginLauncher + '"')
     [System.IO.File]::WriteAllText((Join-Path $SkillTarget "SKILL.md"), $Doc, (New-Object System.Text.UTF8Encoding $false))
     $AuthSrc = Join-Path $SourceDir "scripts/seranking_auth.py"
     Copy-Item -Path $AuthSrc -Destination (Join-Path $SkillScripts "seranking_auth.py") -Force
@@ -117,7 +117,7 @@ $pyScript = @"
 import json, os, re, subprocess, sys, tempfile
 
 path = sys.argv[1]
-key = os.environ.get('CLAUDE_SEO_SECRET', '').strip()
+key = os.environ.get('SAVOIR_SEO_SECRET', '').strip()
 if not key:
     sys.exit('x No key provided.')
 data = {}
@@ -138,7 +138,7 @@ try:
     except OSError:
         pass
     if os.name == 'nt':
-        sid = os.environ.get('CLAUDE_SEO_WIN_SID', '').strip()
+        sid = os.environ.get('SAVOIR_SEO_WIN_SID', '').strip()
         if not sid:
             try:
                 res = subprocess.run(['whoami', '/user', '/fo', 'csv', '/nh'], check=False, capture_output=True, text=True, timeout=10)
@@ -157,15 +157,15 @@ except BaseException:
         pass
     raise
 "@
-$env:CLAUDE_SEO_SECRET = $Plain
-$env:CLAUDE_SEO_WIN_SID = $Sid
+$env:SAVOIR_SEO_SECRET = $Plain
+$env:SAVOIR_SEO_WIN_SID = $Sid
 try {
     $pyScript | & $PyCmd.Exe @($PyCmd.Args + @('-', $ConfigJson))
     # A native command's non-zero exit does not throw, even with Stop.
     if ($LASTEXITCODE -ne 0) { throw "Nothing was saved (python exited $LASTEXITCODE). See the message above." }
 } finally {
-    Remove-Item Env:CLAUDE_SEO_SECRET -ErrorAction SilentlyContinue
-    Remove-Item Env:CLAUDE_SEO_WIN_SID -ErrorAction SilentlyContinue
+    Remove-Item Env:SAVOIR_SEO_SECRET -ErrorAction SilentlyContinue
+    Remove-Item Env:SAVOIR_SEO_WIN_SID -ErrorAction SilentlyContinue
 }
 # The key used to live in the Claude settings file (env.SERANKING_API_KEY).
 # Now that the new file is written, remove that entry so only one copy of the

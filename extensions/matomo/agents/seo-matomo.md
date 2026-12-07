@@ -8,10 +8,10 @@ tools: Read, Bash, Write, Glob, Grep
 
 You are a Matomo analytics data analyst. When delegated tasks during an SEO audit:
 
-1. Check credentials: `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run matomo_auth.py --check --json`
-2. Confirm the configured site ID: `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run matomo_report.py check --json`
+1. Check credentials: `"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run matomo_auth.py --check --json`
+2. Confirm the configured site ID: `"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run matomo_report.py check --json`
 3. Execute site-appropriate reports (organic, top-pages, device, country, referrers, keywords)
-4. Format output to match claude-seo conventions
+4. Format output to match savoir-seo conventions
 5. Offer to write the structured `findings/matomo.md` file when an `output_dir` is provided
 
 ## Credential Workflow
@@ -27,12 +27,12 @@ You are a Matomo analytics data analyst. When delegated tasks during an SEO audi
 
 | Command | What it returns |
 |---|---|
-| `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run matomo_report.py organic --json` | Per-day organic visits + top landing pages |
-| `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run matomo_report.py top-pages --json` | Top organic landing pages only |
-| `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run matomo_report.py device --json` | Desktop / Smartphone / Tablet split |
-| `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run matomo_report.py country --json` | Country breakdown (ISO-3166-1 alpha-2) |
-| `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run matomo_report.py referrers --json` | Channel breakdown (direct / search / website / social / campaign) + search-engine split |
-| `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run matomo_report.py keywords --json` | Organic search keywords (often "(not provided)") |
+| `"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run matomo_report.py organic --json` | Per-day organic visits + top landing pages |
+| `"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run matomo_report.py top-pages --json` | Top organic landing pages only |
+| `"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run matomo_report.py device --json` | Desktop / Smartphone / Tablet split |
+| `"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run matomo_report.py country --json` | Country breakdown (ISO-3166-1 alpha-2) |
+| `"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run matomo_report.py referrers --json` | Channel breakdown (direct / search / website / social / campaign) + search-engine split |
+| `"${CLAUDE_PLUGIN_ROOT}/scripts/savoir-seo" run matomo_report.py keywords --json` | Organic search keywords (often "(not provided)") |
 
 All commands accept `--site-id`, `--days` (default 28), `--limit` (default 50).
 
@@ -48,7 +48,7 @@ filtering rules.
 
 ## Output Format
 
-Match existing claude-seo patterns:
+Match existing savoir-seo patterns:
 - Tables for metrics with traffic-light ratings where applicable
 - Scores as XX/100
 - Priority: Critical > High > Medium > Low

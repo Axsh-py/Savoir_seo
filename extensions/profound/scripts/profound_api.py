@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Profound REST API request helper for Claude SEO.
+"""Profound REST API request helper for Savoir SEO.
 
 Loads the API key with profound_auth.load_api_key (PROFOUND_API_KEY in the
-environment first, then ~/.config/claude-seo/profound.json), sends one HTTPS
+environment first, then ~/.config/savoir-seo/profound.json), sends one HTTPS
 request to the official Profound API host and prints the JSON response.
 The key is never printed, logged, or accepted as an argument.
 
@@ -41,7 +41,7 @@ try:
         safe_requests_session,
     )
 except ImportError:
-    print("Error: profound_auth.py and the claude-seo scripts/url_safety.py are required.", file=sys.stderr)
+    print("Error: profound_auth.py and the savoir-seo scripts/url_safety.py are required.", file=sys.stderr)
     sys.exit(1)
 
 # Base URL: https://docs.tryprofound.com/rest-api/introduction
@@ -167,7 +167,7 @@ def _parse_body(raw: Optional[str]) -> Optional[dict]:
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         description="Send one request to the Profound REST API and print the JSON response. "
-        "The API key is read from PROFOUND_API_KEY or the claude-seo config file, never from arguments."
+        "The API key is read from PROFOUND_API_KEY or the savoir-seo config file, never from arguments."
     )
     parser.add_argument("method", type=str.upper, choices=("GET", "POST"))
     parser.add_argument("path", help="API path, for example /v1/org/categories")

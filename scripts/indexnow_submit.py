@@ -61,7 +61,7 @@ INDEXNOW_ENDPOINT = "https://api.indexnow.org/indexnow"
 
 
 def load_indexnow_config() -> dict:
-    """Load IndexNow settings from ~/.config/claude-seo/bing-webmaster.json if present."""
+    """Load IndexNow settings from ~/.config/savoir-seo/bing-webmaster.json if present."""
     if not os.path.exists(BING_CONFIG_PATH):
         return {}
     try:
@@ -258,13 +258,13 @@ def main() -> int:
     parser.add_argument(
         "--key",
         default=None,
-        help="IndexNow host key (or set INDEXNOW_KEY / ~/.config/claude-seo/bing-webmaster.json).",
+        help="IndexNow host key (or set INDEXNOW_KEY / ~/.config/savoir-seo/bing-webmaster.json).",
     )
     parser.add_argument(
         "--key-location",
         default=None,
         help="Public URL that serves the key file "
-             "(or set INDEXNOW_KEY_LOCATION / ~/.config/claude-seo/bing-webmaster.json).",
+             "(or set INDEXNOW_KEY_LOCATION / ~/.config/savoir-seo/bing-webmaster.json).",
     )
     parser.add_argument(
         "--urls", nargs="*", default=[],
@@ -285,7 +285,7 @@ def main() -> int:
     if not key or not key_location:
         print(
             "Error: --key and --key-location required (or set env vars / "
-            "~/.config/claude-seo/bing-webmaster.json).",
+            "~/.config/savoir-seo/bing-webmaster.json).",
             file=sys.stderr,
         )
         return 2
