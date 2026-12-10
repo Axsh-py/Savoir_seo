@@ -6,6 +6,12 @@
     savoir-seo-dashboard worker [--threads N] [--once]
     savoir-seo-dashboard audit URL [--mode page|site] [--max-pages N] [--no-render] [--output FILE]
     savoir-seo-dashboard check
+    savoir-seo-dashboard reset-password EMAIL --password-env VAR    # signs the user out everywhere
+    savoir-seo-dashboard sandboxd                                   # sandbox launcher (Docker access)
+    savoir-seo-dashboard sandbox-check [--with-ai]                  # isolation check (run in the worker)
+    savoir-seo-dashboard backup --out DIR [--keep N] [--include-workspaces]
+    savoir-seo-dashboard restore ARCHIVE [--force] [--allow-key-mismatch]
+    savoir-seo-dashboard verify-key
 
 Passwords are read from an environment variable or an interactive prompt, never
 from the command line (process lists and shell history would expose them).
@@ -26,30 +32,111 @@ def _init_db(_: argparse.Namespace) -> int:
     from . import db
     from .config import settings
 
-    db.init_db()
-    print(f"Database ready: {settings().db_path}")
+    for line in db.init_db():
+        print(f"Migrated: {line}")
+    print(f"Database ready: {settings().db_path} (schema v{db.SCHEMA_VERSION})")
     return 0
 
 
-def _create_user(args: argparse.Namespace) -> int:
-    from . import db, models
+def _read_password(var: str) -> str | None:
     from .security import MIN_PASSWORD_LEN
 
-    if args.password_env:
-        password = os.environ.get(args.password_env, "")
+    if var:
+        password = os.environ.get(var, "")
         if not password:
-            print(f"Environment variable {args.password_env} is empty.", file=sys.stderr)
-            return 2
+            print(f"Environment variable {var} is empty.", file=sys.stderr)
+            return None
     elif sys.stdin.isatty():
         password = getpass.getpass("Password: ")
         if password != getpass.getpass("Repeat password: "):
             print("Passwords differ.", file=sys.stderr)
-            return 2
+            return None
     else:
         print("No terminal: pass --password-env VAR.", file=sys.stderr)
-        return 2
+        return None
     if len(password) < MIN_PASSWORD_LEN:
         print(f"Passwords need at least {MIN_PASSWORD_LEN} characters.", file=sys.stderr)
+        return None
+    return password
+
+
+def _reset_password(args: argparse.Namespace) -> int:
+    from . import db, models
+
+    password = _read_password(args.password_env)
+    if password is None:
+        return 2
+    db.init_db()
+    conn = db.connect()
+    try:
+        row = conn.execute("SELECT id FROM users WHERE email=?", (args.email.strip().lower(),)).fetchone()
+        if row is None:
+            print(f"No user {args.email}.", file=sys.stderr)
+            return 1
+        n = models.set_password(conn, row["id"], password)
+        db.log_action(conn, None, None, "user.password_reset", f"user {row['id']} via CLI; {n} session(s) revoked")
+    finally:
+        conn.close()
+    print(f"Password reset for {args.email}; {n} session(s) revoked.")
+    return 0
+
+
+def _sandboxd(_: argparse.Namespace) -> int:
+    from .sandbox.server import main
+
+    return main()
+
+
+def _sandbox_check(args: argparse.Namespace) -> int:
+    from . import db
+    from .sandbox.check import run_check
+
+    db.init_db()
+    record = run_check(with_ai=args.with_ai)
+    for r in record["results"]:
+        print(f"[{'PASS' if r['ok'] else 'FAIL'}] {r['name']}: {r['detail']}")
+    print(f"Sandbox isolation check {'PASSED' if record['passed'] else 'FAILED'} on image {record['image']}.")
+    return 0 if record["passed"] else 1
+
+
+def _backup(args: argparse.Namespace) -> int:
+    from .backup import BackupError, create_backup
+
+    try:
+        out = create_backup(Path(args.out), include_workspaces=args.include_workspaces, keep=args.keep)
+    except BackupError as exc:
+        print(f"Backup failed: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(out, indent=2))
+    return 0
+
+
+def _restore(args: argparse.Namespace) -> int:
+    from .backup import BackupError, restore_backup
+
+    try:
+        out = restore_backup(Path(args.archive), force=args.force, allow_key_mismatch=args.allow_key_mismatch)
+    except BackupError as exc:
+        print(f"Restore refused: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(out, indent=2))
+    return 0
+
+
+def _verify_key(_: argparse.Namespace) -> int:
+    from .backup import verify_key
+    from .security import key_fingerprint
+
+    out = verify_key() | {"key_fingerprint": key_fingerprint()}
+    print(json.dumps(out, indent=2))
+    return 0 if out["not_decryptable"] == 0 else 1
+
+
+def _create_user(args: argparse.Namespace) -> int:
+    from . import db, models
+
+    password = _read_password(args.password_env)
+    if password is None:
         return 2
     db.init_db()
     conn = db.connect()
@@ -70,7 +157,8 @@ def _serve(args: argparse.Namespace) -> int:
     from . import db
     from .config import settings
 
-    db.init_db()
+    for line in db.init_db():
+        print(f"[migration] {line}", flush=True)
     if settings().secret_key_is_ephemeral:
         print("WARNING: SAVOIR_SEO_SECRET_KEY is not set; using a key file in the data directory (development only).", file=sys.stderr)
     uvicorn.run("savoir_dashboard.app:app", host=args.host, port=args.port, proxy_headers=True,
@@ -127,8 +215,13 @@ def _check(_: argparse.Namespace) -> int:
         "product": PRODUCT, "version": __version__, "data_dir": str(s.data_dir), "scripts_dir": str(s.scripts_dir),
         "secret_key": "ephemeral key file (development)" if s.secret_key_is_ephemeral else "set",
         "cookie_secure": s.cookie_secure, "workers": s.workers, "max_pages_ceiling": s.max_pages_ceiling,
-        "allowed_local_targets": list(s.allowed_local_targets), "ai_runtime": ai_runtime.status(),
+        "allowed_local_targets": list(s.allowed_local_targets), "allowed_local_repos": list(s.allowed_local_repos),
+        "sandbox_url": s.sandbox_url or "not configured (AI Fix off)", "checkouts_dir": str(s.checkouts_dir),
     }
+    try:
+        info["ai_runtime"] = ai_runtime.status()
+    except Exception as exc:
+        info["ai_runtime"] = f"unknown: {type(exc).__name__}"
     try:
         import playwright  # noqa: F401
         info["playwright"] = "installed"
@@ -172,6 +265,25 @@ def main(argv: list[str] | None = None) -> int:
     au.add_argument("--output", default="")
     au.set_defaults(fn=_audit)
     sub.add_parser("check").set_defaults(fn=_check)
+    rp = sub.add_parser("reset-password")
+    rp.add_argument("email")
+    rp.add_argument("--password-env", default="")
+    rp.set_defaults(fn=_reset_password)
+    sub.add_parser("sandboxd").set_defaults(fn=_sandboxd)
+    sc = sub.add_parser("sandbox-check")
+    sc.add_argument("--with-ai", action="store_true", help="Also run the AI agent escape probe (uses a few cents of credit)")
+    sc.set_defaults(fn=_sandbox_check)
+    bk = sub.add_parser("backup")
+    bk.add_argument("--out", required=True, help="Directory outside the data volume")
+    bk.add_argument("--keep", type=int, default=0, help="Keep only the newest N backups in --out")
+    bk.add_argument("--include-workspaces", action="store_true", help="Also back up repository mirrors (unpushed fix branches)")
+    bk.set_defaults(fn=_backup)
+    rs = sub.add_parser("restore")
+    rs.add_argument("archive")
+    rs.add_argument("--force", action="store_true")
+    rs.add_argument("--allow-key-mismatch", action="store_true")
+    rs.set_defaults(fn=_restore)
+    sub.add_parser("verify-key").set_defaults(fn=_verify_key)
     args = p.parse_args(argv)
     return args.fn(args)
 

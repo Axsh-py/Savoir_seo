@@ -65,6 +65,13 @@ def _fernet() -> Fernet:
     return Fernet(base64.urlsafe_b64encode(key))
 
 
+def key_fingerprint(secret_key: str | None = None) -> str:
+    """Non-reversible identifier of SAVOIR_SEO_SECRET_KEY, stored in backup manifests so a
+    restore can tell whether the right key is configured (the key itself is never stored)."""
+    key = (secret_key if secret_key is not None else settings().secret_key).encode("utf-8")
+    return hmac.new(key, b"savoir-seo-key-fingerprint-v1", hashlib.sha256).hexdigest()[:24]
+
+
 def encrypt_json(value: dict[str, Any]) -> str:
     return _fernet().encrypt(json.dumps(value).encode("utf-8")).decode("ascii")
 
@@ -106,6 +113,23 @@ def redact(text: str, extra_secrets: Iterable[str] = ()) -> str:
         else:
             out = pattern.sub("[REDACTED]", out)
     return out
+
+
+def contains_secret(text: str, extra_secrets: Iterable[str] = ()) -> bool:
+    """True when ``redact`` would change the text: a known secret or a credential-shaped value."""
+    return bool(text) and redact(text, extra_secrets) != text
+
+
+# Burns the same scrypt time when the email is unknown, so response timing does not
+# reveal which email addresses have accounts.
+_DUMMY_HASH = hash_password(secrets.token_urlsafe(16))
+
+
+def verify_password_or_dummy(password: str, stored: str | None) -> bool:
+    if not stored:
+        verify_password(password, _DUMMY_HASH)
+        return False
+    return verify_password(password, stored)
 
 
 def constant_time_equals(a: str, b: str) -> bool:

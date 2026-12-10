@@ -45,16 +45,25 @@
 {% if job.status == "succeeded" and connection.kind == "git" %}
 <h2>Push branch for review</h2>
 <div class="card">
-  {% if pushed %}
-    <div class="alert ok">Pushed {{ pushed.created_at|ts }}: {{ pushed.detail }}. Open a pull request in your repository to review and merge.</div>
-  {% elif role == "owner" %}
-    <p class="flush small">Pushing uploads <span class="src">savoir-seo/fix-{{ job.id }}</span> (verified and needs-review commits) to <span class="url">{{ connection.config.repo }}</span>. It does not merge, deploy or open a pull request. Type the branch name to authorize.</p>
+  {% if push %}
+    <p class="flush"><span class="pill st-{{ push.status }}">push {{ push.status }}</span> <span class="small">{{ push.message }}</span>
+      <span class="small muted">· requested {{ push.created_at|ts }}{% if push.finished_at %} · finished {{ push.finished_at|ts }}{% endif %}</span></p>
+    {% if push.status in ("queued", "running") %}
+      <p class="small muted" data-job-poll="/api/projects/{{ project.id }}/jobs/{{ push.id }}" data-status="{{ push.status }}">The push runs in the background with a time limit; this page refreshes when it ends.</p>
+      {% if role == "owner" %}<form method="post" action="/projects/{{ project.id }}/jobs/{{ push.id }}/cancel"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary" type="submit">Cancel push</button></form>{% endif %}
+    {% elif push.status == "succeeded" %}
+      <div class="alert ok">Pushed <span class="src">savoir-seo/fix-{{ job.id }}</span>. Open a pull request in your repository to review and merge. Savoir SEO does not merge or deploy.</div>
+    {% endif %}
+  {% endif %}
+  {% if role == "owner" and (not push or push.status in ("failed", "cancelled")) %}
+    <p class="small">Pushing uploads <span class="src">savoir-seo/fix-{{ job.id }}</span> (verified and needs-review commits) to <span class="url">{{ connection.config.repo }}</span>. It does not merge, deploy or open a pull request. Type the branch name to authorize.</p>
     <form method="post" action="/projects/{{ project.id }}/fixes/{{ job.id }}/push">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <div class="row"><div><input type="text" name="confirm" placeholder="savoir-seo/fix-{{ job.id }}" autocomplete="off"></div>
-      <div class="shrink"><button type="submit">Push branch</button></div></div>
+      <div class="row"><div><input type="text" name="confirm" placeholder="savoir-seo/fix-{{ job.id }}" autocomplete="off" aria-label="Branch name"></div>
+      <div class="shrink"><button type="submit">{{ "Push again" if push else "Push branch" }}</button></div></div>
     </form>
-  {% else %}<p class="flush muted">Only project owners can push fix branches.</p>{% endif %}
+  {% elif role != "owner" and not push %}<p class="flush muted">Only project owners can push fix branches.</p>{% endif %}
+  {% if push_events %}<details><summary>Push events</summary><table>{% for e in push_events %}<tr><td class="nowrap small">{{ e.ts|ts }}</td><td>{{ e.level }}</td><td class="small">{{ e.message }}</td></tr>{% endfor %}</table></details>{% endif %}
 </div>
 {% endif %}
 

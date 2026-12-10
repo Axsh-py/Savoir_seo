@@ -59,7 +59,8 @@ Reports: <a href="/projects/{{ project.id }}/runs/{{ run.id }}/report.pdf">PDF</
   {% for p in ["auto", "review", "proposal"] %}<a href="?severity={{ filters.severity }}&amp;category={{ filters.category|urlencode }}&amp;policy={{ p }}" class="{{ 'on' if filters.policy == p }}">{{ p }}</a>{% endfor %}
 </div>
 
-{% set can_fix = role in ("editor", "owner") and run.status == "succeeded" %}
+{% set can_fix = role in ("editor", "owner") and run.status == "succeeded" and not fix_block %}
+{% if role in ("editor", "owner") and fix_block %}<div class="alert">{{ fix_block }}</div>{% endif %}
 <form method="post" action="/projects/{{ project.id }}/fixes" data-confirm="Start an AI fix job for the selected findings? Changes go to a separate branch; nothing is merged or deployed.">
 <input type="hidden" name="csrf" value="{{ csrf }}">
 <table>

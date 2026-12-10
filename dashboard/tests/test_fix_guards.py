@@ -1,8 +1,6 @@
 """Safety rails around AI changes: protected files, listing facts, prompt framing, fix policies."""
-import sys
-
 from savoir_dashboard.engine import catalog
-from savoir_dashboard.engine.fix import FixContext, build_prompt, guard_diff, run_command
+from savoir_dashboard.engine.fix import FixContext, build_prompt, guard_diff
 
 
 def test_protected_files_are_refused():
@@ -38,11 +36,6 @@ def test_prompt_marks_evidence_untrusted_and_lists_never_rules(tmp_path):
     assert "listing prices" in prompt and "redirects" in prompt and "You have no shell" in prompt
 
 
-def test_build_failures_are_detected(tmp_path):
-    py = f'"{sys.executable}"'
-    ok, log = run_command(f'{py} -c "import sys; sys.exit(3)"', tmp_path, 60, [])
-    assert not ok
-    ok, log = run_command(f'{py} -c "print(42)"', tmp_path, 60, [])
-    assert ok and "42" in log
-    ok, log = run_command(f"{py} -c \"print('token-abc123')\"", tmp_path, 60, ["token-abc123"])
-    assert ok and "token-abc123" not in log
+def test_git_metadata_and_attributes_are_protected():
+    for path in [".git", ".gitattributes", "sub/.git/config", ".gitmodules"]:
+        assert guard_diff("", [path]), path

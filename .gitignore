@@ -206,4 +206,7 @@ outputs/
 dashboard/data/
 !.env.example
 !dashboard/.env.example
+!dashboard/.env.ai.example
+# Dashboard backups (docker compose --profile tools run --rm backup)
+dashboard/backups/
 .react-router/

@@ -1,48 +1,130 @@
 # Savoir SEO dashboard: operations guide
 
-This guide covers running the Savoir SEO dashboard (web app and background worker) on a
-server: first deployment, HTTPS, health checks, storage, backups, updates and rollback.
+This guide covers running the Savoir SEO dashboard on a server: first deployment, the
+sandbox that runs site builds and the AI agent, HTTPS, health checks, team access, storage,
+backups and restores, updates and rollback.
 
 ## Components
 
 | Component | Process | Notes |
 |---|---|---|
-| Web app | `python -m savoir_dashboard serve` | FastAPI, port 8080, never exposed directly: put it behind HTTPS |
-| Worker | `python -m savoir_dashboard worker` | Runs audits and fix jobs; `SAVOIR_SEO_WORKERS` threads |
-| Audit engine | child process per audit (`savoir_dashboard.engine.runner`) | Killed at `SAVOIR_SEO_AUDIT_TIMEOUT`; one crash never takes the worker down |
-| Database | SQLite (WAL) in `SAVOIR_SEO_DATA_DIR` | Users, projects, jobs, runs, findings, fix items, audit log |
-| Data directory | `SAVOIR_SEO_DATA_DIR` | `savoir-seo.sqlite3`, `runs/` (audit results, reports), `workspaces/` (fix clones) |
-| AI runtime | Claude Code CLI (`claude`), headless | Used only by fix jobs. Tools limited to Read/Edit/Write/Glob/Grep: no shell, no network tools |
+| Web app | `python -m savoir_dashboard serve` | FastAPI, port 8080, never exposed directly: put it behind HTTPS. No Docker access, no AI key |
+| Worker | `python -m savoir_dashboard worker` | Runs audits, fix jobs and push jobs; `SAVOIR_SEO_WORKERS` threads. Runs git and the re-checks; never runs repository code itself |
+| Sandbox launcher | `python -m savoir_dashboard sandboxd` | The only process with the Docker socket and the AI credential. Starts one throwaway container per install, build or AI step |
+| Step containers | image `savoir-seo-sandbox` | Node.js and the Claude Code CLI only. See [Sandbox](#sandbox) |
+| Audit engine | child process per audit (`savoir_dashboard.engine.runner`) | Killed at `SAVOIR_SEO_AUDIT_TIMEOUT` or on cancel; one crash never takes the worker down |
+| Database | SQLite (WAL) in `SAVOIR_SEO_DATA_DIR` | Users, projects, jobs, runs, findings, fix items, audit log. Versioned migrations |
+| Data directory | `SAVOIR_SEO_DATA_DIR` (`/data`) | `savoir-seo.sqlite3`, `runs/` (audit results, reports), `workspaces/` (repository mirrors), `backups/` (pre-migration snapshots) |
+| Checkouts | `SAVOIR_SEO_SANDBOX_ROOT` (`/sandbox-work`) | One directory per fix job, `p<project>/j<job>`, on its own volume |
 | HTTPS proxy | Caddy (bundled compose file) | Automatic certificates for `SAVOIR_SEO_DOMAIN` |
 
 ## Requirements
 
-- Docker 24+ with Compose v2 (recommended), or Python 3.11 to 3.14, Node.js 20+, git and
-  the WeasyPrint system libraries for a bare-metal install.
+- Docker 24+ with Compose v2.24+. AI Fix needs Docker: the sandbox launcher starts step
+  containers through the Docker socket.
 - A DNS record for the dashboard hostname pointing at the server; ports 80 and 443 open.
-- 2 vCPU and 4 GB RAM is enough for two concurrent jobs. Fix jobs run `npm ci` and the
-  site build, so size the server for the largest site build you connect.
-- An Anthropic API key (or a Claude Code OAuth token) for Audit + Fix.
+- 2 vCPU and 4 GB RAM for the app and two concurrent jobs, plus what your largest site
+  build needs (each step container is limited to `SAVOIR_SEO_SANDBOX_MEMORY_MB`, default 3 GB).
+- An Anthropic API key (or a Claude Code OAuth token) for Audit + Fix. Audits and reports
+  work without one.
+- On cloud servers, block the instance metadata service for containers (see
+  [Sandbox](#sandbox)); the isolation check fails until it is unreachable.
 
 ## First deployment (Docker)
 
 ```bash
 cd dashboard
-cp .env.example .env
+cp .env.example .env            # web + worker settings
 python -c "import secrets; print(secrets.token_urlsafe(64))"   # paste into SAVOIR_SEO_SECRET_KEY
-# edit .env: SAVOIR_SEO_DOMAIN, ANTHROPIC_API_KEY, limits
-chmod 600 .env
-docker compose up -d --build
+# edit .env: SAVOIR_SEO_DOMAIN, SAVOIR_SEO_DOCKER_GID, limits. Never put AI keys in .env.
+cp .env.ai.example .env.ai      # ANTHROPIC_API_KEY: read only by sandboxd
+chmod 600 .env .env.ai
+stat -c %g /var/run/docker.sock   # put this number in .env as SAVOIR_SEO_DOCKER_GID (sandboxd needs the socket)
+mkdir -p backups && sudo chown 10001 backups                                 # backups land here, outside Docker
+docker compose --profile build build   # app image + sandbox step image
+docker compose up -d
 INITIAL_PASSWORD='a-long-unique-password' docker compose run --rm -e INITIAL_PASSWORD web \
     create-user admin@example.com --name "Admin" --admin --password-env INITIAL_PASSWORD
+docker compose exec worker python -m savoir_dashboard sandbox-check --with-ai
 ```
 
-Open `https://<SAVOIR_SEO_DOMAIN>/`, sign in, and add users under **Users**. Administrators
-see every website; other users see only the websites they are members of.
+Open `https://<SAVOIR_SEO_DOMAIN>/`, sign in, add
+users under **Users**, and add websites (administrators only).
 
-`.env` holds secrets. Keep it out of git (it is ignored) and readable only by the
-deployment user. Passwords are never passed on the command line; `create-user` reads
+`.env` and `.env.ai` hold secrets. Keep them out of git (both are ignored), readable only by
+the deployment user, and in your secrets manager (see [Encryption key](#encryption-key)).
+Passwords are never passed on the command line; `create-user` and `reset-password` read
 them from an environment variable or a prompt.
+
+## Sandbox
+
+Fix jobs run code from the connected repository (`npm ci`, the site build) and an AI agent
+that edits it. None of that runs in the web app or the worker. The worker asks `sandboxd`
+to run each step; `sandboxd` builds the container itself from a fixed spec. Requests carry
+only a step name (`install`, `build`, `ai`), a preset name, a prompt and limits: never a
+command, image or mount.
+
+What a step container gets:
+
+| | install | build | ai |
+|---|---|---|---|
+| Image | `savoir-seo-sandbox` (no dashboard code, no data directories, no `SAVOIR_SEO_*` settings) | same | same |
+| Files | this job's checkout at `/work` (a sub-path of the checkouts volume); private `/tmp` | same | same |
+| User | uid 10001, all capabilities dropped, no-new-privileges, read-only root | same | same |
+| Network | `savoir-seo-sandbox` bridge (no traffic between containers), for the package registry | none (loopback only) | `savoir-seo-sandbox`, for the Anthropic API |
+| Credentials | none | none | one: the API key, or the short-lived access token of a Claude Code login (never its refresh token) |
+| Limits | memory, CPU, process count, step timeout | same | same, plus `--max-budget-usd` |
+
+A step container never sees the database, `.env`, the encryption key, git tokens, the
+Docker socket, other projects' checkouts or the repository mirror. Git (clone, commit,
+push) runs in the worker with its own git directory, no hooks, no fsmonitor, a protocol
+allow-list and the token sent as a header, so files written in a checkout cannot make the
+worker run code.
+
+The AI agent has file tools only (Read, Edit, Write, Glob, Grep), limited to the checkout:
+no shell, no web tools, no MCP servers. Audit evidence in its prompt is marked as untrusted
+data copied from crawled pages. Every diff is checked: lockfiles, CI, environment files,
+listing facts and anything credential-shaped are reverted and sent to review.
+
+**Isolation check.** `sandbox-check --with-ai` runs a probe package in real install and build
+containers and gives the AI agent an escape prompt. It checks the user, capabilities,
+visible paths and environment, writes outside `/work`, a canary planted in another
+project's checkout and in the data directory, reachability of sandboxd, the dashboard and
+cloud metadata, and that builds have no network. The result is stored with the sandbox
+*profile*: the image content id and the container spec. **AI Fix stays off for team users
+(non-administrators) until a check passes on the current profile**; a new image or a change
+to the sandbox code needs a new check. Administrators see the results under **Users**.
+
+**Cloud metadata.** On AWS, GCP and Azure, containers can usually reach `169.254.169.254`.
+Block it for the sandbox network on the host, for example:
+
+```bash
+iptables -I DOCKER-USER -s "$(docker network inspect savoir-seo-sandbox -f '{{(index .IPAM.Config 0).Subnet}}')" \
+    -d 169.254.169.254 -j REJECT
+```
+
+(on AWS, also require IMDSv2 with a hop limit of 1). Re-run the isolation check afterwards.
+
+## Build presets
+
+Builds run one of a fixed set of presets, chosen by an administrator per website. There
+are no free-text commands anywhere: not in settings, not in job parameters.
+
+| Preset | Install | Build |
+|---|---|---|
+| `npm` | `npm ci --no-audit --no-fund` | `npm run build` |
+| `npm-install` | `npm install --no-audit --no-fund --no-package-lock` | `npm run build` |
+| `static` | none | none (the output directory is served as is) |
+
+The output directory must be a relative path inside the repository (not `.git` or
+`node_modules`); it is re-checked after every build, and a symlink that leaves the checkout
+is refused. Repositories must be `https://` URLs on public hosts; local paths only when the
+operator lists them in `SAVOIR_SEO_ALLOW_LOCAL_REPOS` (test sites).
+
+**Upgrading from 1.0.** Connections saved with 1.0's install and build commands keep
+working for audits, but fix jobs on them are refused ("no longer run") until an
+administrator opens the website's settings and picks a preset. Queued jobs carrying
+command parameters are refused by the worker.
 
 ## HTTPS
 
@@ -53,22 +135,23 @@ certificate for `SAVOIR_SEO_DOMAIN`, redirects HTTP to HTTPS and sends HSTS. Kee
 - terminate TLS there and forward to `web:8080`;
 - forward `Host`, `X-Forwarded-Proto` and `X-Forwarded-For`, and set
   `SAVOIR_SEO_TRUSTED_PROXIES` to the proxy address;
-- never publish port 8080 to the internet.
+- never publish port 8080 (or sandboxd's 8765) to the internet.
 
 ## Health checks
 
 `GET /healthz` (no sign-in) returns:
 
 ```json
-{"status": "ok", "database": "ok", "version": "1.0.0", "worker_last_seen_s": 12.3, "worker": "ok", "queued_jobs": 0}
+{"status": "ok", "database": "ok", "version": "1.1.0", "worker_last_seen_s": 12.3, "worker": "ok", "queued_jobs": 0}
 ```
 
 - `status: degraded` means the database answers but no worker heartbeat was seen within
   `max(75, SAVOIR_SEO_HEARTBEAT_STALE)` seconds: restart the worker.
 - HTTP 503 means the database is unavailable.
 
-The image has a Docker `HEALTHCHECK` on `/healthz`. Point external uptime monitoring at
-`https://<domain>/healthz` and alert on anything other than `"status": "ok"`.
+The app image has a Docker `HEALTHCHECK` on `/healthz`; sandboxd has one on its own
+`/healthz`. Point external uptime monitoring at `https://<domain>/healthz` and alert on
+anything other than `"status": "ok"`.
 
 ## Jobs, limits and recovery
 
@@ -78,19 +161,37 @@ The image has a Docker `HEALTHCHECK` on `/healthz`. Point external uptime monito
 | `SAVOIR_SEO_MAX_PAGES` | 200 | Ceiling for pages per site audit (users choose up to this) |
 | `SAVOIR_SEO_AUDIT_TIMEOUT` | 900 | Seconds per audit; the crawl stops 30 s earlier and marks results partial |
 | `SAVOIR_SEO_FIX_TIMEOUT` | 1800 | Seconds per fix job |
-| `SAVOIR_SEO_BUILD_TIMEOUT` | 600 | Seconds per install or build command |
+| `SAVOIR_SEO_BUILD_TIMEOUT` | 600 | Seconds per install or build step |
 | `SAVOIR_SEO_AI_TIMEOUT` | 900 | Seconds per AI fix attempt |
+| `SAVOIR_SEO_PUSH_TIMEOUT` | 300 | Seconds per push job |
+| `SAVOIR_SEO_WORKSPACE_RETENTION_HOURS` | 72 | Hours a finished fix job's checkout is kept |
 | `SAVOIR_SEO_HEARTBEAT_STALE` | 90 | A running job without a heartbeat for this long is recovered |
 | `SAVOIR_SEO_MAX_ATTEMPTS` | 2 | Times an interrupted audit is retried |
+| `SAVOIR_SEO_SANDBOX_MEMORY_MB` / `_CPUS` / `_PIDS` | 3072 / 2 / 1024 | Per step container (set in `.env.ai`) |
+| `SAVOIR_SEO_SANDBOX_MAX_CONCURRENT` | 2 | Step containers at once |
 
-When a worker stops (crash, deploy, reboot), the next worker start (and every 30 s
-after) recovers stale jobs: audits are re-queued up to `SAVOIR_SEO_MAX_ATTEMPTS`, then
-failed with an explanation; interrupted fix jobs are failed and their unfinished items
-are marked "Not fixed". Commits already made stay on the fix branch for review. Users
-can cancel queued or running jobs from the job page.
+**Cancel.** Users with editor access can cancel queued or running jobs. A running audit is
+stopped within about a second (the engine process is killed); a fix job stops its git
+command, re-check or sandbox container (sandboxd kills it) at the next check, within a few
+seconds.
 
-`docker compose stop` gives the worker 60 s to finish; jobs that do not finish in time
-are recovered as above.
+**Recovery.** When a worker stops (crash, deploy, reboot), the next worker start (and every
+30 s after) recovers jobs whose heartbeat is stale: audits are re-queued up to
+`SAVOIR_SEO_MAX_ATTEMPTS`, then failed with an explanation; interrupted fix jobs are failed
+and their unfinished items marked "Not fixed"; interrupted push jobs are failed and can be
+started again. Commits already made stay on the fix branch. sandboxd removes leftover step
+containers when it starts. `docker compose stop` gives the worker 60 s to finish.
+
+**Pushes.** Pushing a fix branch is a separate push job: a project owner types the branch
+name `savoir-seo/fix-<job>` to authorise it, the fix page shows its status, and it is
+stopped after `SAVOIR_SEO_PUSH_TIMEOUT`. Only one fix or push job runs per website at a
+time. Savoir SEO never merges, deploys, publishes CMS changes or submits URLs for indexing.
+
+**Workspace cleanup.** Every hour the worker removes checkouts of fix jobs that finished more
+than `SAVOIR_SEO_WORKSPACE_RETENTION_HOURS` ago. It never touches a website with a queued or
+running fix or push job. It keeps the evidence (diff, files, build log, before/after, AI
+summary: all in the database), the fix branch and its commits (in the repository mirror, so
+the branch can still be pushed), and the mirror itself. The job page notes the cleanup.
 
 ## Network safety (SSRF)
 
@@ -99,71 +200,124 @@ cloud metadata addresses are refused, DNS answers are pinned, and every redirect
 re-validated. Audits must stay on the project's own origin. `SAVOIR_SEO_ALLOW_LOCAL_TARGETS`
 lets an administrator audit a named private `host:port` (for example a staging server over
 a VPN); it applies only to that top-level host, only for projects an administrator marked
-with that local target, and should be empty in production.
+with that local target, and should be empty in production. Repository URLs get the same
+checks.
 
 ## Permissions
 
 | Role | Can |
 |---|---|
 | viewer | Read audits, findings, fix results; download reports |
-| editor | Viewer + start audits and fix jobs, cancel jobs |
-| owner | Editor + project settings, connection, integrations, members, push fix branches |
-| administrator | Every project; users; local test targets |
+| editor | Viewer + start audits and fix jobs (AI Fix: see the isolation check), cancel jobs |
+| owner | Editor + project name, integrations, members, archive the website, push fix branches |
+| administrator | Every website; add websites; repository, build preset and local-target settings; users; restore archived websites; run the isolation check |
 
-Every check runs on the server. A project a user does not belong to returns 404.
+Every check runs on the server, and the worker checks again when it claims a job (the
+requester's current role, the connection, the parameters, the sandbox gate). A website a
+user does not belong to returns 404. A website always keeps at least one active owner.
+
+## Team access
+
+- **Users** (administrators): add users, disable or enable them, reset passwords. Disabling a
+  user or resetting their password signs them out everywhere at once. An administrator
+  cannot disable themselves, the last active administrator, or the sole active owner of a
+  website.
+- **Account** (everyone): change your own password; your other sessions are signed out.
+- **Sign-in limits**: 8 failed attempts per email or 40 per address in 15 minutes block
+  further attempts for that window. Attempts are stored in the database, so restarts do not
+  reset them. Expired sessions and old attempts are purged by the worker.
+- **Archive** (owners): type the website's name in its settings. Archived websites are hidden,
+  their queued jobs are cancelled and no job runs for them; data is kept. Administrators
+  restore them under **Archived**.
+- From the command line: `reset-password EMAIL --password-env VAR`.
 
 ## Credentials
 
 - Git tokens, API keys and service-account JSON are encrypted at rest with a key derived
   from `SAVOIR_SEO_SECRET_KEY`, never sent back to the browser, and redacted from job
-  logs, build logs, AI output and reports.
+  logs, build logs, AI output and reports. Git tokens stay in the worker.
+- The AI credential lives only in `.env.ai` (or, for the local demo, a read-only Claude Code
+  login file) and only `sandboxd` reads it. It is passed to AI step containers only.
 - Use fine-grained repository tokens with read access and permission to push branches.
-  Savoir SEO pushes only `savoir-seo/fix-<job>` branches, and only when an owner types
-  the branch name. It never merges, deploys, publishes CMS changes or submits URLs for
-  indexing.
-- Rotating `SAVOIR_SEO_SECRET_KEY` signs everyone out and makes stored credentials
-  unreadable: re-enter them in each project's settings afterwards.
+  Savoir SEO pushes only `savoir-seo/fix-<job>` branches, and only when an owner authorises it.
+
+## Encryption key
+
+`SAVOIR_SEO_SECRET_KEY` signs sessions and encrypts stored credentials. Without the exact key,
+a database (or backup) still restores, but stored git tokens and API keys cannot be
+decrypted and must be re-entered.
+
+- Store it in your secrets manager (or a password manager entry owned by two people) when you
+  create it, separately from backups. Never in git, a ticket or chat.
+- Each backup records a **key fingerprint** (an HMAC of the key, not the key). To check that a
+  key you recovered is the right one before you need it:
+  ```bash
+  docker compose exec web python -m savoir_dashboard verify-key
+  ```
+  It prints the fingerprint of the configured key and how many stored credentials it can
+  decrypt; compare the fingerprint with `key_fingerprint` in a backup's `manifest.json`.
+- `restore` refuses a backup whose fingerprint differs from the configured key, unless you
+  pass `--allow-key-mismatch` (then re-enter credentials).
+- Rotating the key signs everyone out and makes stored credentials unreadable: re-enter them.
 
 ## Backups
 
-Everything stateful is in the `savoir-data` volume (`/data`). Back it up daily:
+Back up to storage **outside** the Docker volumes: deleting a volume, or the server, must not
+take the backups with it. The bundled `backup` service writes to `./backups` on the host:
 
 ```bash
-# consistent SQLite snapshot plus run artifacts (no downtime needed)
-docker compose exec web python -c "import sqlite3; s=sqlite3.connect('/data/savoir-seo.sqlite3'); d=sqlite3.connect('/data/backup.sqlite3'); s.backup(d); d.close()"
-docker run --rm -v savoir-seo_savoir-data:/data -v "$PWD/backups:/backup" alpine \
-    tar czf /backup/savoir-seo-$(date +%F).tgz -C /data backup.sqlite3 runs
+docker compose --profile tools run --rm backup      # daily, from cron or a systemd timer
 ```
 
-`workspaces/` holds re-creatable git clones and can be excluded. Keep `.env` (it holds
-`SAVOIR_SEO_SECRET_KEY`) in your secrets manager: without it, encrypted credentials in a
-backup cannot be read. Test a restore at least once:
+Each backup is `savoir-seo-backup-<UTC time>.tar.gz` with a `.sha256` file next to it. It
+holds a consistent SQLite snapshot (online backup API: no downtime), the audit results and
+reports under `runs/`, and `manifest.json` (file checksums, row counts, schema version, key
+fingerprint). It never contains `.env` or the key. `--keep 14` keeps the newest 14.
+Repository mirrors are re-creatable and left out (add `--include-workspaces` to keep them).
+Copy `./backups` off the server (object storage, another host).
+
+Before every migration, the app also writes a snapshot to `/data/backups/pre-migration-v<N>-<time>.sqlite3`.
+
+## Restore
+
+Prove a restore on a fresh volume at least once per release, and after any change to the
+backup setup:
 
 ```bash
-docker compose down
-docker run --rm -v savoir-seo_savoir-data:/data -v "$PWD/backups:/backup" alpine sh -c \
-    "cd /data && tar xzf /backup/savoir-seo-YYYY-MM-DD.tgz && mv backup.sqlite3 savoir-seo.sqlite3"
+docker compose down                                      # stop web and worker
+docker volume rm savoir-seo_savoir-data                  # only for a full replacement, or use a new volume name
+docker compose run --rm --no-deps -v "$PWD/backups:/backups:ro" web restore /backups/savoir-seo-backup-<time>.tar.gz
 docker compose up -d
 ```
 
-## Updates
+`restore` verifies every checksum and refuses unsafe archive paths, checks the key
+fingerprint, refuses to overwrite an existing database unless you pass `--force` (the
+replaced database is kept in `/data/backups/`), rewrites file paths for the new data
+directory, runs migrations, checks integrity, and prints the restored row counts next to the
+counts recorded in the backup, plus how many stored credentials the current key decrypts.
+
+## Updates and migrations
 
 1. Read `CHANGELOG.md` for the new version.
-2. Back up (above).
-3. Deploy the new package or tag, then rebuild:
+2. Back up (above) and copy the backup off the server.
+3. Deploy the new package or tag, then:
    ```bash
-   docker compose build && docker compose up -d
+   docker compose --profile build build && docker compose up -d
+   docker compose exec worker python -m savoir_dashboard sandbox-check --with-ai
    ```
 4. Check `/healthz` and run a Single Page audit on a test project.
 
-The database schema is created and migrated on start (`init-db` is idempotent).
+The schema is versioned (`meta.schema_version`). On start, web and worker apply pending
+migrations in one transaction, after a pre-migration snapshot, and check foreign keys. A
+database from a newer release is refused rather than modified. 1.1.0 migrates schema 1 to 2.
 
 ## Rollback
 
-Images are tagged by version (`savoir-seo:1.0.0`). To roll back, set the previous tag in
-`docker-compose.yml` (`image:`), restore the backup taken before the update if the schema
-changed, and run `docker compose up -d`. Fix branches pushed to repositories are not
-affected by a rollback.
+Images are tagged by version (`savoir-seo:1.1.0`, `savoir-seo-sandbox:1.1.0`). A database
+migrated to a newer schema cannot be opened by an older release. To roll back: stop the
+stack, restore the backup (or the `pre-migration` snapshot) taken before the update, set the
+previous image tags (`SAVOIR_SEO_IMAGE`, `SAVOIR_SEO_SANDBOX_IMAGE` in `.env`), and
+`docker compose up -d`. Fix branches pushed to repositories are not affected.
 
 ## Bare-metal install (no Docker)
 
@@ -171,17 +325,17 @@ affected by a rollback.
 python3 -m venv /opt/savoir-seo/venv
 /opt/savoir-seo/venv/bin/pip install -r dashboard/requirements.lock
 /opt/savoir-seo/venv/bin/python -m playwright install --with-deps chromium
-npm install -g @anthropic-ai/claude-code@2.1.334
 ```
 
 Run `serve` and `worker` as two systemd services with the same environment file, as a
-dedicated unprivileged user, and put Caddy or nginx in front. On Windows the dashboard runs
-for local use; PDF export needs WeasyPrint's GTK libraries, so generate PDFs on Linux or in
-Docker.
+dedicated unprivileged user, and put Caddy or nginx in front. Audits and reports work; AI
+Fix needs `sandboxd`, which needs Docker (run sandboxd and the step image in Docker, and set
+`SAVOIR_SEO_SANDBOX_URL` for the worker). On Windows the dashboard runs for local use; PDF
+export needs WeasyPrint's GTK libraries, so generate PDFs on Linux or in Docker.
 
 ## Logs
 
-Web and worker log to stdout (`docker compose logs -f web worker`). Job events,
-build logs and AI summaries are stored per job and shown on the job and fix pages,
-with secrets redacted. User actions (sign-in, project changes, fix pushes, report
-downloads) are recorded in the `audit_log` table.
+Web, worker and sandboxd log to stdout (`docker compose logs -f web worker sandboxd`). Job
+events, build logs and AI summaries are stored per job and shown on the job and fix pages,
+with secrets redacted. User actions (sign-in, user and project changes, fix and push
+authorisations, isolation checks, report downloads) are recorded in the `audit_log` table.

@@ -78,6 +78,49 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: pytest tests/ -v
 
+  dashboard:
+    # The hosted dashboard (web app, worker, sandbox launcher, migrations, backups) next to
+    # the toolkit suite. The sandbox tests use a fake Docker API; the fix-flow test drives
+    # real git and the real audit engine against a local repository.
+    name: Dashboard tests (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.14 is the container image's Python; 3.11 is the toolkit's supported floor.
+        python-version: ["3.11", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            dashboard/requirements.txt
+            dashboard/requirements-dev.txt
+
+      - name: Install engine + dashboard + test deps
+        run: pip install -r requirements.txt -r dashboard/requirements.txt -r dashboard/requirements-dev.txt
+
+      - name: Run dashboard tests
+        working-directory: dashboard
+        run: python -m pytest tests -v
+
+      - name: Compose files are valid
+        working-directory: dashboard
+        run: |
+          touch .env .env.demo
+          SAVOIR_DEMO_REPO=/tmp/repo CLAUDE_CREDENTIALS=/tmp/creds \
+            docker compose -f docker-compose.demo.yml --env-file .env.example config --quiet
+          docker compose -f docker-compose.yml config --quiet
+
   secret-scan:
     name: Secret scan
     runs-on: ubuntu-latest

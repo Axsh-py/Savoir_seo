@@ -1,43 +1,33 @@
-"""AI runtime for fixes: headless Claude Code with scoped tools.
+"""AI runtime for fixes: headless Claude Code, run by sandboxd in an isolated container.
 
-The agent runs inside the fix worktree with file tools only (Read, Edit,
-Write, Glob, Grep): no shell, no web access, no MCP servers, no user or
-project settings, no session persistence. It never receives repository,
-CMS or provider credentials; the platform does git, builds and re-tests.
+The agent runs in the job's sandbox container (see ``sandbox/spec.py``): it sees only
+the job's checkout at /work, has file tools only (Read, Edit, Write, Glob, Grep: no
+shell, no web), no MCP servers, no settings, no session persistence. It never receives
+repository, CMS, provider or dashboard credentials; the only credential in its
+container is the Claude credential sandboxd holds (ANTHROPIC_API_KEY,
+CLAUDE_CODE_OAUTH_TOKEN, or the access token of a Claude Code login). The worker does
+git, sends builds to the sandbox and re-tests.
 
-Authentication, in order:
-  1. ANTHROPIC_API_KEY (dashboard setting or environment): runs with --bare,
-     the hosted/production mode.
-  2. CLAUDE_CODE_OAUTH_TOKEN in the environment.
-  3. An existing Claude Code login for the account running the worker
-     (local and staging use).
+This module parses the agent's output and reports availability. Availability is
+published by the worker (it polls sandboxd) into the ``meta`` table, so the web app
+never talks to sandboxd.
 """
 
 from __future__ import annotations
 
 import json
-import os
 import re
-import subprocess
-import sys
-import time
+import sqlite3
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, Optional
 
+from .. import db
 from ..config import settings
 from ..security import redact
 
-ALLOWED_TOOLS = "Read,Edit,Write,Glob,Grep"
-_PASSTHROUGH_ENV = (
-    "PATH", "SYSTEMROOT", "SystemRoot", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP", "TMPDIR",
-    "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "LANG", "LC_ALL",
-    "XDG_CONFIG_HOME", "XDG_DATA_HOME", "CLAUDE_CONFIG_DIR", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",
-)
-
-
-class AIRuntimeUnavailable(Exception):
-    pass
+STATUS_KEY = "sandbox_status"
+CHECK_KEY = "sandbox_check"
+STATUS_STALE_S = 180
 
 
 @dataclass
@@ -48,44 +38,6 @@ class AgentResult:
     cost_usd: Optional[float]
     duration_s: float
     error: str = ""
-
-
-def status(api_key: str = "") -> dict[str, Any]:
-    s = settings()
-    binary = s.claude_bin
-    if not binary or not Path(binary).exists():
-        return {"available": False, "reason": "Claude Code CLI not found. Set SAVOIR_SEO_CLAUDE_BIN or install @anthropic-ai/claude-code.", "auth": None}
-    if api_key or os.environ.get("ANTHROPIC_API_KEY"):
-        auth = "api_key"
-    elif os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"):
-        auth = "oauth_token"
-    elif _has_local_login():
-        auth = "local_login"
-    else:
-        return {"available": False, "auth": None,
-                "reason": "No Claude credentials: set ANTHROPIC_API_KEY (or CLAUDE_CODE_OAUTH_TOKEN) for the worker."}
-    return {"available": True, "binary": Path(binary).name, "auth": auth, "model": s.ai_model or "CLI default"}
-
-
-def _has_local_login() -> bool:
-    """A Claude Code login on this machine. Linux keeps it in ~/.claude/.credentials.json;
-    macOS and Windows may use the OS keychain, which cannot be inspected, so a config dir counts."""
-    home = Path.home() / ".claude"
-    if (home / ".credentials.json").is_file():
-        return True
-    return sys.platform in ("darwin", "win32") and home.is_dir()
-
-
-def _env(api_key: str) -> dict[str, str]:
-    env = {k: v for k, v in os.environ.items() if k in _PASSTHROUGH_ENV}
-    key = api_key or os.environ.get("ANTHROPIC_API_KEY", "")
-    if key:
-        env["ANTHROPIC_API_KEY"] = key
-    elif os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"):
-        env["CLAUDE_CODE_OAUTH_TOKEN"] = os.environ["CLAUDE_CODE_OAUTH_TOKEN"]
-    env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
-    env["DISABLE_AUTOUPDATER"] = "1"
-    return env
 
 
 def extract_json(text: str) -> Optional[dict[str, Any]]:
@@ -114,48 +66,73 @@ def extract_json(text: str) -> Optional[dict[str, Any]]:
     return None
 
 
-def run_agent(worktree: Path, prompt: str, *, api_key: str = "", timeout_s: Optional[int] = None,
-              max_budget_usd: float = 5.0) -> AgentResult:
-    s = settings()
-    st = status(api_key)
-    if not st["available"]:
-        raise AIRuntimeUnavailable(st["reason"])
-    cmd = [
-        s.claude_bin, "-p",
-        "--output-format", "json",
-        "--tools", ALLOWED_TOOLS,
-        "--allowedTools", ALLOWED_TOOLS,
-        "--permission-mode", "acceptEdits",
-        "--strict-mcp-config",
-        "--no-session-persistence",
-        "--max-budget-usd", f"{max_budget_usd:.2f}",
-    ]
-    if st["auth"] == "api_key":
-        cmd.append("--bare")
-    else:
-        cmd += ["--setting-sources", ""]
-    if s.ai_model:
-        cmd += ["--model", s.ai_model]
-    started = time.monotonic()
+def parse_agent_output(stdout: str, *, exit_ok: bool, error: str, duration_s: float) -> AgentResult:
+    """Interpret ``claude -p --output-format json`` output returned by the sandbox."""
     try:
-        proc = subprocess.run(
-            cmd, input=prompt, cwd=str(worktree), env=_env(api_key), capture_output=True,
-            text=True, encoding="utf-8", errors="replace", timeout=timeout_s or s.ai_timeout_s,
-        )
-    except subprocess.TimeoutExpired:
-        return AgentResult(False, "", None, None, time.monotonic() - started, "AI runtime timed out.")
-    except OSError as exc:
-        raise AIRuntimeUnavailable(f"Could not start the AI runtime: {exc}") from None
-    duration = time.monotonic() - started
-    secrets = [api_key] if api_key else []
-    try:
-        envelope = json.loads(proc.stdout)
-    except ValueError:
-        err = redact((proc.stderr or proc.stdout or "")[-1500:], secrets)
-        return AgentResult(False, "", None, None, duration, f"AI runtime exited {proc.returncode}: {err}")
-    text = redact(str(envelope.get("result") or ""), secrets)
+        envelope = json.loads(stdout.strip().splitlines()[-1]) if stdout.strip() else None
+    except (ValueError, IndexError):
+        envelope = None
+    if not isinstance(envelope, dict):
+        detail = redact((error or stdout or "")[-1500:])
+        return AgentResult(False, "", None, None, duration_s, f"AI runtime produced no result: {detail}")
+    text = redact(str(envelope.get("result") or ""))
     cost = envelope.get("total_cost_usd")
-    if envelope.get("is_error") or proc.returncode != 0:
-        msg = text or str(envelope.get("subtype") or "error")
-        return AgentResult(False, text, None, cost, duration, f"AI runtime reported an error: {msg[:500]}")
-    return AgentResult(True, text, extract_json(text), cost, duration)
+    if envelope.get("is_error") or not exit_ok:
+        msg = text or str(envelope.get("subtype") or error or "error")
+        return AgentResult(False, text, None, cost, duration_s, f"AI runtime reported an error: {msg[:500]}")
+    return AgentResult(True, text, extract_json(text), cost, duration_s)
+
+
+# --- availability (published by the worker, read by the web app) -------------
+
+
+def publish(conn: sqlite3.Connection, key: str, value: dict[str, Any]) -> None:
+    conn.execute("INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                 (key, db.dumps(value)))
+
+
+def read(conn: sqlite3.Connection, key: str) -> dict[str, Any]:
+    row = conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+    return db.loads(row["value"] if row else None, {}) or {}
+
+
+def isolation_check(conn: sqlite3.Connection) -> dict[str, Any]:
+    """Latest sandbox isolation check. ``current`` is true only for a pass on the sandbox profile
+    the launcher reports now (same image content and the same container spec)."""
+    check = read(conn, CHECK_KEY)
+    sandbox = read(conn, STATUS_KEY).get("sandbox") or {}
+    image = sandbox.get("image")
+    check["current"] = bool(check.get("passed") and image and check.get("image") == image
+                            and check.get("profile") == sandbox.get("profile"))
+    return check
+
+
+def status(conn: Optional[sqlite3.Connection] = None) -> dict[str, Any]:
+    """AI Fix availability as last seen by the worker."""
+    own = conn is None
+    conn = conn or db.connect()
+    try:
+        st = read(conn, STATUS_KEY)
+        check = isolation_check(conn)
+    finally:
+        if own:
+            conn.close()
+    if not st:
+        return {"available": False, "auth": None, "reason": "The worker has not reported a sandbox yet. "
+                "AI Fix needs the sandbox service (sandboxd); audits and reports still work.", "check": check}
+    import time
+
+    if time.time() - float(st.get("at", 0)) > STATUS_STALE_S:
+        return {"available": False, "auth": None, "reason": "No recent sandbox status from the worker.", "check": check}
+    sb = st.get("sandbox") or {}
+    if not st.get("configured"):
+        return {"available": False, "auth": None, "check": check,
+                "reason": "AI Fix is off: no sandbox is configured for the worker (SAVOIR_SEO_SANDBOX_URL)."}
+    if not sb.get("ok"):
+        return {"available": False, "auth": None, "check": check,
+                "reason": f"The sandbox is not ready: {st.get('error') or sb.get('docker') or 'image or volume missing'}."}
+    ai = sb.get("ai") or {}
+    if not ai.get("available"):
+        return {"available": False, "auth": None, "reason": ai.get("reason") or "No Claude credential.", "check": check}
+    return {"available": True, "auth": ai.get("auth"), "model": settings().ai_model or "CLI default",
+            "image": sb.get("image"), "check": check}

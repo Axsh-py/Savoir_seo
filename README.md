@@ -57,10 +57,12 @@ Uninstall with `uninstall.ps1` or `uninstall.sh` from the same package. Full det
 
 ```bash
 cd dashboard
-cp .env.example .env              # set SAVOIR_SEO_SECRET_KEY, SAVOIR_SEO_DOMAIN, ANTHROPIC_API_KEY
-docker compose up -d --build      # web + worker + Caddy (HTTPS)
+cp .env.example .env              # SAVOIR_SEO_SECRET_KEY, SAVOIR_SEO_DOMAIN, SAVOIR_SEO_DOCKER_GID
+cp .env.ai.example .env.ai        # ANTHROPIC_API_KEY (read only by the sandbox launcher)
+docker compose --profile build build && docker compose up -d   # web, worker, sandboxd, Caddy (HTTPS)
 INITIAL_PASSWORD='...' docker compose run --rm -e INITIAL_PASSWORD web \
     create-user you@example.com --admin --password-env INITIAL_PASSWORD
+docker compose exec worker python -m savoir_dashboard sandbox-check --with-ai
 ```
 
 - **Websites are projects.** Each has its own members (viewer, editor, owner), audits,
@@ -76,6 +78,12 @@ INITIAL_PASSWORD='...' docker compose run --rm -e INITIAL_PASSWORD web \
   and before/after evidence. Prices, claims, redirects and indexing decisions always stay
   in review. Savoir SEO never merges, deploys, publishes CMS changes or submits URLs for
   indexing; pushing the fix branch needs an owner to type the branch name.
+- **Isolation**: dependency installs, site builds and the AI agent run in throwaway
+  containers that see only that job's checkout, with fixed build presets instead of
+  commands. AI Fix stays off for team users until the isolation check passes.
+- **Operations**: user disable and password reset, archiving, persistent sign-in limits,
+  versioned migrations, verified backups and restores. See
+  [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
 Local development without Docker:
 

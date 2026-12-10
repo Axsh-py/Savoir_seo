@@ -1,10 +1,16 @@
-"""Background worker: runs audit and fix jobs from the SQLite queue.
+"""Background worker: runs audit, fix and push jobs from the SQLite queue.
 
     savoir-seo-dashboard worker            # SAVOIR_SEO_WORKERS threads (default 2)
 
 Audits run in a child process (engine/runner.py) with a hard time limit.
-Fix jobs run in a worker thread and start their own child processes for
-installs, builds, the AI agent and re-checks, each with its own time limit.
+Fix jobs run in a worker thread: git and re-checks in the worker, dependency
+installs, builds and the AI agent in sandbox containers (sandboxd). Push jobs
+push an authorised fix branch with a time limit.
+
+Every job passes ``policy.check_job`` when it is claimed, so jobs queued by an
+earlier release or written to the database directly obey the current rules.
+The main loop also publishes the sandbox status, recovers stale jobs and runs
+housekeeping (sessions, login attempts, expired fix checkouts).
 """
 
 from __future__ import annotations
@@ -21,7 +27,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from . import db, jobs, models
+from . import db, jobs, maintenance, models, policy
 from .config import settings
 from .security import redact
 
@@ -48,17 +54,31 @@ def _run_dir(project_id: int, run_id: int) -> Path:
 
 
 class Heartbeat:
-    def __init__(self, job_id: int):
+    """Refreshes the job heartbeat every 10 s and picks up cancellation within 2 s."""
+
+    def __init__(self, job_id: int, on_cancel: Any = None):
         self.job_id = job_id
         self.cancelled = False
+        self.on_cancel = on_cancel
         self._stop = threading.Event()
         self._t = threading.Thread(target=self._loop, daemon=True)
 
     def _loop(self) -> None:
         conn = db.connect()
+        last_beat = 0.0
         try:
-            while not self._stop.wait(10):
-                self.cancelled = jobs.heartbeat(conn, self.job_id) or self.cancelled
+            while not self._stop.wait(2):
+                if time.monotonic() - last_beat >= 10:
+                    jobs.heartbeat(conn, self.job_id)
+                    last_beat = time.monotonic()
+                row = conn.execute("SELECT cancel_requested FROM jobs WHERE id=?", (self.job_id,)).fetchone()
+                if row and row["cancel_requested"] and not self.cancelled:
+                    self.cancelled = True
+                    if self.on_cancel:
+                        try:
+                            self.on_cancel()
+                        except Exception:
+                            pass
         finally:
             conn.close()
 
@@ -75,9 +95,8 @@ class Heartbeat:
 # ---------------------------------------------------------------------------
 
 
-def execute_audit(conn: Any, job: Any) -> None:
+def execute_audit(conn: Any, job: Any, params: dict[str, Any]) -> None:
     s = settings()
-    params = db.loads(job["params_json"], {})
     project = conn.execute("SELECT * FROM projects WHERE id=?", (job["project_id"],)).fetchone()
     integ = models.integrations(conn, project["id"], with_secrets=True)
     psi = integ.get("pagespeed", {})
@@ -121,21 +140,25 @@ def execute_audit(conn: Any, job: Any) -> None:
     deadline = time.monotonic() + s.audit_timeout_s
     timed_out = False
 
-    def watchdog() -> None:
-        nonlocal timed_out
-        while proc.poll() is None:
-            if time.monotonic() > deadline:
-                timed_out = True
-                proc.kill()
-                return
-            time.sleep(1)
-
-    threading.Thread(target=watchdog, daemon=True).start()
     with Heartbeat(job["id"]) as hb:
+
+        def watchdog() -> None:
+            # Cancellation and the time limit are enforced here, every second, even while
+            # the audit prints nothing (a long fetch or render).
+            nonlocal timed_out
+            while proc.poll() is None:
+                if hb.cancelled:
+                    proc.kill()
+                    return
+                if time.monotonic() > deadline:
+                    timed_out = True
+                    proc.kill()
+                    return
+                time.sleep(1)
+
+        threading.Thread(target=watchdog, daemon=True).start()
         assert proc.stdout is not None
         for line in proc.stdout:
-            if hb.cancelled and proc.poll() is None:
-                proc.kill()
             try:
                 msg = json.loads(line)
             except ValueError:
@@ -192,11 +215,12 @@ def store_audit_result(conn: Any, project: Any, job_id: int, run_id: int, result
 # ---------------------------------------------------------------------------
 
 
-def execute_fix(conn: Any, job: Any) -> None:
+def execute_fix(conn: Any, job: Any, params: dict[str, Any]) -> None:
+    from . import presets
     from .engine import fix as fix_engine
+    from .sandbox.client import SandboxClient
 
     s = settings()
-    params = db.loads(job["params_json"], {})
     project = conn.execute("SELECT * FROM projects WHERE id=?", (job["project_id"],)).fetchone()
     finding_ids = [int(x) for x in params.get("finding_ids", [])]
     findings = [models.finding_for(conn, project["id"], fid) for fid in finding_ids]
@@ -225,9 +249,13 @@ def execute_fix(conn: Any, job: Any) -> None:
         if "state" in fields and fields["state"] not in ("running", "pending"):
             jobs.event(conn, job["id"], "info", f"Finding {finding_id}: {fields['state']}: {fields.get('message', '')}")
 
+    def block_all(message: str, origin: str = "") -> None:
+        for f in findings:
+            report(f["id"], state="blocked", origin=origin, message=message)
+
     if conn_info["kind"] != "git":
         need = {
-            "none": "No edit connection is configured. Add a git connection (repository, base branch, build command, output directory) in the project settings.",
+            "none": "No edit connection is configured. An administrator can add a git connection (repository, base branch, build preset, output directory) in the project settings.",
             "wordpress": "WordPress has no supported edit connector yet. Apply the proposal in the WordPress admin (theme or SEO plugin settings) or connect the theme repository as a git connection.",
             "shopify": "Shopify has no supported edit connector yet. Apply the proposal in the theme code editor or connect the theme repository (Shopify GitHub integration) as a git connection.",
         }.get(conn_info["kind"], "Unsupported connection.")
@@ -236,15 +264,18 @@ def execute_fix(conn: Any, job: Any) -> None:
                    message=f"{need} Proposed fix: {f.get('recommendation') or f['message']}")
         jobs.finish(conn, job["id"], "succeeded", "No edit connection: proposals recorded, nothing changed.")
         return
-
-    ai_key = ""
+    try:
+        git_conn = presets.git_connection(conn_info, s.allowed_local_repos)
+    except presets.ConnectionSettingError as exc:
+        block_all(f"Not run: {exc}", origin="policy")
+        raise RuntimeError(str(exc)) from None
     try:
         local_env = _local_targets_env(project)
     except RuntimeError as exc:
-        for f in findings:
-            report(f["id"], state="blocked", message=str(exc))
+        block_all(str(exc))
         raise
-    with Heartbeat(job["id"]) as hb:
+    sandbox = SandboxClient()
+    with Heartbeat(job["id"], on_cancel=lambda: sandbox.cancel(job["id"])) as hb:
         ctx = fix_engine.FixContext(
             job_id=job["id"],
             project={"id": project["id"], "name": project["name"], "expected_origin": models.origin_of(project["base_url"]),
@@ -252,7 +283,9 @@ def execute_fix(conn: Any, job: Any) -> None:
             connection=conn_info,
             findings=findings,
             workspace=s.workspaces_dir / f"project-{project['id']}",
-            ai_api_key=ai_key,
+            git_conn=git_conn,
+            sandbox=sandbox,
+            checkouts_dir=s.checkouts_dir,
             local_targets_env=local_env,
             max_pages=int(params.get("max_pages") or 50),
             report=report,
@@ -261,14 +294,61 @@ def execute_fix(conn: Any, job: Any) -> None:
         )
         try:
             out = fix_engine.run_fix(ctx)
+        except fix_engine.Cancelled:
+            conn.execute("UPDATE fix_items SET state='failed', message='Cancelled before this item finished. Not fixed.', "
+                         "updated_at=? WHERE job_id=? AND state IN ('pending','running')", (db.now(), job["id"]))
+            jobs.finish(conn, job["id"], "cancelled", "Cancelled by a user. Commits made before the cancellation stay on the fix branch.")
+            return
         except fix_engine.FixError as exc:
             conn.execute("UPDATE fix_items SET state='failed', message=?, updated_at=? WHERE job_id=? AND state IN ('pending','running')",
                          (redact(str(exc))[:4000], db.now(), job["id"]))
             raise RuntimeError(str(exc)) from None
+        finally:
+            sandbox.forget(job["id"])
+    if hb.cancelled:
+        jobs.finish(conn, job["id"], "cancelled", "Cancelled by a user. Commits made before the cancellation stay on the fix branch.")
+        return
     states = [st for _, st in out.get("items", [])]
     summary = ", ".join(f"{states.count(x)} {x}" for x in ("verified", "needs_review", "blocked", "failed") if states.count(x))
-    jobs.event(conn, job["id"], "info", f"Branch {out.get('branch')} head {str(out.get('head_commit'))[:10]}")
+    if out.get("branch"):
+        jobs.event(conn, job["id"], "info", f"Branch {out.get('branch')} head {str(out.get('head_commit'))[:10]}")
     jobs.finish(conn, job["id"], "succeeded", f"Fix job finished: {summary or out.get('summary', 'no changes')}")
+
+
+# ---------------------------------------------------------------------------
+# Push
+# ---------------------------------------------------------------------------
+
+
+def execute_push(conn: Any, job: Any, params: dict[str, Any]) -> None:
+    from . import presets
+    from .engine import fix as fix_engine
+
+    s = settings()
+    fix_job_id = int(params["fix_job_id"])
+    project_id = job["project_id"]
+    good = [i for i in models.fix_items(conn, project_id, job_id=fix_job_id)
+            if i["state"] in ("verified", "needs_review") and i["commit_sha"]]
+    if not good:
+        raise RuntimeError("This fix job has no committed changes to push.")
+    conn_info = models.connection(conn, project_id, with_secrets=True)
+    try:
+        git_conn = presets.git_connection(conn_info, s.allowed_local_repos)
+    except presets.ConnectionSettingError as exc:
+        raise RuntimeError(str(exc)) from None
+    jobs.progress(conn, job["id"], 0.1, "push", f"Pushing savoir-seo/fix-{fix_job_id} to the connected repository")
+    with Heartbeat(job["id"]) as hb:
+        try:
+            branch = fix_engine.push_branch(s.workspaces_dir / f"project-{project_id}", fix_job_id, git_conn,
+                                            conn_info.get("secrets", {}).get("git_token", ""),
+                                            timeout=s.push_timeout_s, cancelled=lambda: hb.cancelled)
+        except fix_engine.Cancelled:
+            jobs.finish(conn, job["id"], "cancelled", "Push cancelled by a user.")
+            return
+        except fix_engine.FixError as exc:
+            raise RuntimeError(str(exc)) from None
+    db.log_action(conn, job["created_by"], project_id, "fix.push", f"job {fix_job_id} branch {branch} (push job {job['id']})")
+    jobs.finish(conn, job["id"], "succeeded", f"Pushed {branch}. Open a pull request in the repository to review and merge.")
 
 
 # ---------------------------------------------------------------------------
@@ -278,10 +358,25 @@ def execute_fix(conn: Any, job: Any) -> None:
 
 def run_one(conn: Any, job: Any) -> None:
     try:
+        try:
+            params = policy.check_job(conn, job)
+        except policy.PolicyError as exc:
+            if job["kind"] == "fix":
+                ids = (db.loads(job["params_json"], {}) or {}).get("finding_ids") or []
+                for fid in ids if isinstance(ids, list) else []:
+                    if isinstance(fid, int) and conn.execute("SELECT 1 FROM findings WHERE id=? AND project_id=?",
+                                                             (fid, job["project_id"])).fetchone():
+                        conn.execute("INSERT INTO fix_items(job_id, project_id, finding_id, state, message, origin, updated_at) "
+                                     "VALUES (?,?,?, 'blocked', ?, 'policy', ?)",
+                                     (job["id"], job["project_id"], fid, f"Not run: {exc}", db.now()))
+            jobs.event(conn, job["id"], "error", f"Refused by policy: {exc}")
+            raise RuntimeError(f"Refused by policy: {exc}") from None
         if job["kind"] == "audit":
-            execute_audit(conn, job)
+            execute_audit(conn, job, params)
+        elif job["kind"] == "fix":
+            execute_fix(conn, job, params)
         else:
-            execute_fix(conn, job)
+            execute_push(conn, job, params)
     except Exception as exc:
         row = conn.execute("SELECT status FROM jobs WHERE id=?", (job["id"],)).fetchone()
         if row and row["status"] == "running":
@@ -291,6 +386,39 @@ def run_one(conn: Any, job: Any) -> None:
 def beat(conn: Any, worker_id: str) -> None:
     conn.execute("INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                   (f"worker_heartbeat:{worker_id}", str(time.time())))
+
+
+def publish_sandbox_status(conn: Any) -> dict[str, Any]:
+    """Ask sandboxd for its status and publish it for the web app (which never talks to sandboxd)."""
+    from .engine import ai_runtime
+    from .sandbox.client import SandboxClient, SandboxUnavailable
+
+    client = SandboxClient()
+    value: dict[str, Any] = {"at": time.time(), "configured": client.configured}
+    if client.configured:
+        try:
+            value["sandbox"] = client.status()
+        except SandboxUnavailable as exc:
+            value["sandbox"], value["error"] = {"ok": False}, str(exc)
+    ai_runtime.publish(conn, ai_runtime.STATUS_KEY, value)
+    return value
+
+
+def housekeeping(conn: Any, sched: maintenance.Scheduler) -> None:
+    s = settings()
+    if sched.due("sandbox", 60):
+        try:
+            publish_sandbox_status(conn)
+        except Exception as exc:  # status is informative; never stop the worker for it
+            print(f"[sandbox] status failed: {exc}", flush=True)
+    if sched.due("sessions", 600):
+        n = maintenance.purge_sessions(conn)
+        if n:
+            print(f"[maintenance] removed {n} expired session(s)", flush=True)
+    if sched.due("workspaces", 3600):
+        cleaned = maintenance.cleanup_workspaces(conn, s.workspace_retention_h)
+        if cleaned:
+            print(f"[maintenance] removed checkouts of fix job(s) {cleaned}", flush=True)
 
 
 def worker_thread(worker_id: str, poll_s: float) -> None:
@@ -308,15 +436,19 @@ def worker_thread(worker_id: str, poll_s: float) -> None:
 
 def main(threads: int | None = None, poll_s: float = 2.0, once: bool = False) -> int:
     s = settings()
-    db.init_db()
+    for line in db.init_db():
+        print(f"[migration] {line}", flush=True)
     base_id = f"{socket.gethostname()}-{os.getpid()}-{uuid.uuid4().hex[:6]}"
     conn = db.connect()
     for action in jobs.recover_stale(conn, s.heartbeat_stale_s, s.max_attempts):
         print(f"[recovery] {action}", flush=True)
     n = threads or s.workers
-    print(f"Savoir SEO worker {base_id}: {n} thread(s), data {s.data_dir}", flush=True)
+    print(f"Savoir SEO worker {base_id}: {n} thread(s), data {s.data_dir}, sandbox "
+          f"{s.sandbox_url or 'not configured (AI Fix off)'}", flush=True)
     conn.execute("DELETE FROM meta WHERE key LIKE 'worker_heartbeat:%' AND CAST(value AS REAL) < ?", (time.time() - 86400,))
     beat(conn, base_id)
+    sched = maintenance.Scheduler()
+    housekeeping(conn, sched)
     if once:
         job = jobs.claim(conn, base_id)
         if job is not None:
@@ -339,6 +471,10 @@ def main(threads: int | None = None, poll_s: float = 2.0, once: bool = False) ->
         beat(conn, base_id)
         for action in jobs.recover_stale(conn, s.heartbeat_stale_s, s.max_attempts):
             print(f"[recovery] {action}", flush=True)
+        try:
+            housekeeping(conn, sched)
+        except Exception as exc:
+            print(f"[maintenance] {type(exc).__name__}: {exc}", flush=True)
     for t in pool:
         t.join(timeout=5)
     conn.close()
