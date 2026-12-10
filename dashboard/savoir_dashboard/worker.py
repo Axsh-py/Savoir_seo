@@ -29,6 +29,7 @@ from typing import Any
 
 from . import db, jobs, maintenance, models, policy
 from .config import settings
+from .engine import agents as agent_runner
 from .security import redact
 
 _stop = threading.Event()
@@ -105,12 +106,14 @@ def execute_audit(conn: Any, job: Any, params: dict[str, Any]) -> None:
     mode = "page" if params.get("mode") == "page" else "site"
     url = params.get("url") or project["base_url"]
     max_pages = max(1, min(int(params.get("max_pages") or 50), s.max_pages_ceiling))
+    want_agents = bool(params.get("ai_agents")) and s.agents_configured
     options = {
         "url": url, "mode": mode, "expected_origin": models.origin_of(project["base_url"]),
         "max_pages": max_pages, "max_depth": int(params.get("max_depth") or 3), "timeout": 15,
         "budget_s": s.audit_timeout_s - 30, "render": bool(params.get("render", True)),
         "transport": True, "local_target": bool(local_env), "pagespeed_key": psi_key,
         "pagespeed_strategy": psi.get("config", {}).get("strategy", "mobile") or "mobile",
+        "agent_evidence": want_agents,
     }
     cur = conn.execute(
         "INSERT INTO runs(project_id, job_id, mode, url, status, started_at) VALUES (?,?,?,?, 'running', ?)",
@@ -166,7 +169,8 @@ def execute_audit(conn: Any, job: Any, params: dict[str, Any]) -> None:
             if "error" in msg:
                 last_error = str(msg["error"])
             elif "progress" in msg:
-                jobs.progress(conn, job["id"], float(msg["progress"]) * 0.95, msg.get("stage", ""), msg.get("message", ""))
+                jobs.progress(conn, job["id"], float(msg["progress"]) * (0.6 if want_agents else 0.95),
+                              msg.get("stage", ""), msg.get("message", ""))
         proc.wait()
         stderr_tail = (proc.stderr.read() if proc.stderr else "")[-1500:]
         cancelled = hb.cancelled
@@ -183,15 +187,168 @@ def execute_audit(conn: Any, job: Any, params: dict[str, Any]) -> None:
                      (db.now(), db.dumps({"error": last_error or "engine error"}), run_id))
         raise RuntimeError(last_error or f"The audit engine stopped unexpectedly: {redact(stderr_tail)[-400:]}")
     result = json.loads(out.read_text(encoding="utf-8"))
-    store_audit_result(conn, project, job["id"], run_id, result, out)
+    if not s.agents_configured:  # checked first: without a key nobody could choose the agents
+        analysis = agent_runner.python_only_summary("not_configured")
+    elif not params.get("ai_agents"):
+        analysis = agent_runner.python_only_summary("not_requested")
+    elif not result.get("agent_evidence"):
+        analysis = agent_runner.python_only_summary("no_evidence")
+    else:
+        analysis = {"mode": "ai_agents", "status": "running", "label": "AI specialist agents are running."}
+    store_audit_result(conn, project, job["id"], run_id, result, out, analysis)
     n = len(result["findings"])
-    jobs.finish(conn, job["id"], "succeeded", f"{n} finding(s) on {result['limits'].get('pages_crawled')} page(s); health {result['scores']['health']}")
+    done = f"{n} Python finding(s) on {result['limits'].get('pages_crawled')} page(s); health {result['scores']['health']}"
+    if analysis["status"] != "running":
+        jobs.event(conn, job["id"], "info", analysis["label"])
+        jobs.finish(conn, job["id"], "succeeded", f"{done}. {analysis['label']}")
+        return
+    final = run_audit_agents(conn, project, job, run_id, result, out, params)
+    status = "cancelled" if final["status"] == "cancelled" else "succeeded"
+    jobs.finish(conn, job["id"], status, f"{done}. {final['label']} {final.get('ai_findings', 0)} AI finding(s).")
 
 
-def store_audit_result(conn: Any, project: Any, job_id: int, run_id: int, result: dict, path: Path) -> None:
+# ---------------------------------------------------------------------------
+# AI specialist agents (engine/agents.py), after the Python audit of the same run
+# ---------------------------------------------------------------------------
+
+
+def _daily_key() -> str:
+    return "agent_tokens:" + time.strftime("%Y-%m-%d", time.gmtime())
+
+
+def daily_tokens_used(conn: Any = None) -> int:
+    own = conn is None
+    conn = conn or db.connect()
+    try:
+        row = conn.execute("SELECT value FROM meta WHERE key=?", (_daily_key(),)).fetchone()
+        return int(float(row["value"])) if row else 0
+    finally:
+        if own:
+            conn.close()
+
+
+def _daily_add(n: int) -> None:
+    conn = db.connect()
+    try:
+        conn.execute("INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET "
+                     "value = CAST(CAST(value AS INTEGER) + CAST(excluded.value AS INTEGER) AS TEXT)",
+                     (_daily_key(), str(int(n))))
+    finally:
+        conn.close()
+
+
+def agent_limits() -> "agent_runner.Limits":
+    s = settings()
+    return agent_runner.Limits(concurrency=s.agent_concurrency, timeout_s=s.agent_timeout_s,
+                               max_retries=s.agent_max_retries, max_output_tokens=s.agent_max_output_tokens,
+                               max_input_chars=s.agent_max_input_chars, audit_token_limit=s.agent_audit_token_limit,
+                               reasoning_effort=s.agent_reasoning_effort)
+
+
+def run_audit_agents(conn: Any, project: Any, job: Any, run_id: int, result: dict, out: Path,
+                     params: dict[str, Any], session: Any = None) -> dict[str, Any]:
+    """Plan, run and store the AI specialist agents of one audit run. Returns the analysis summary."""
+    s = settings()
+    model = params.get("ai_model") or s.agent_model
+    plan = agent_runner.plan(result["mode"], result.get("agent_evidence"), has_pagespeed="pagespeed" in result["data_sources"],
+                             stack=result.get("stack", ""), agents_dir=s.agents_dir)
+    with db.tx(conn):
+        for item in plan:
+            conn.execute("INSERT INTO agent_runs(run_id, project_id, job_id, agent, status, reason, model, created_at) "
+                         "VALUES (?,?,?,?,?,?,?,?)", (run_id, project["id"], job["id"], item["agent"], item["status"],
+                                                      item["reason"], model if item["status"] == "queued" else None, db.now()))
+    queued = [i["agent"] for i in plan if i["status"] == "queued"]
+    jobs.event(conn, job["id"], "info", f"AI specialist agents ({model}): {len(queued)} queued: {', '.join(queued) or 'none'}; "
+               f"{len(plan) - len(queued)} skipped (see the run page for reasons)")
+    if not queued:
+        analysis = agent_runner.python_only_summary("none_applicable")
+        _store_agent_results(conn, project, run_id, result, out, [], analysis)
+        return analysis
+    cancel = threading.Event()
+    lock = threading.Lock()
+    finished: list[str] = []
+
+    def on_update(agent: str, upd: dict[str, Any]) -> None:
+        c = db.connect()
+        try:
+            if upd.get("finished"):
+                o = upd["outcome"]
+                c.execute("UPDATE agent_runs SET status=?, attempts=?, model=?, input_tokens=?, output_tokens=?, finding_count=?, "
+                          "dropped_count=?, summary=?, error=?, finished_at=? WHERE run_id=? AND agent=?",
+                          (o.status, o.attempts, o.model or model, o.input_tokens, o.output_tokens, len(o.findings), o.dropped,
+                           o.summary, redact(o.error)[:900], db.now(), run_id, agent))
+                with lock:
+                    finished.append(agent)
+                    k = len(finished)
+                jobs.event(c, job["id"], "info" if o.status == "completed" else "warning",
+                           f"Agent {agent}: {o.status}" + (f", {len(o.findings)} finding(s)" if o.status == "completed" else
+                                                           f": {redact(o.error)[:300]}"))
+                jobs.progress(c, job["id"], 0.6 + 0.38 * k / len(queued), "agents",
+                              f"{k} of {len(queued)} AI agents finished ({agent}: {o.status})")
+                return
+            cols, vals = ["status=?"], [upd.get("status", "running")]
+            for key in ("attempts", "model", "started_at"):
+                if upd.get(key) is not None:
+                    cols.append(f"{key}=?")
+                    vals.append(upd[key])
+            if upd.get("error"):
+                cols.append("error=?")
+                vals.append(redact(str(upd["error"]))[:900])
+            c.execute(f"UPDATE agent_runs SET {', '.join(cols)} WHERE run_id=? AND agent=?", (*vals, run_id, agent))
+            with lock:
+                k = len(finished)
+            jobs.progress(c, job["id"], 0.6 + 0.38 * k / len(queued), "agents",
+                          f"{k} of {len(queued)} AI agents finished; running {agent}")
+        finally:
+            c.close()
+
+    budget = agent_runner.TokenBudget(s.agent_audit_token_limit, daily_tokens_used, _daily_add, s.agent_daily_token_limit)
+    jobs.progress(conn, job["id"], 0.6, "agents", f"Running {len(queued)} AI specialist agents ({model})")
+    with Heartbeat(job["id"], on_cancel=cancel.set) as hb:
+        outcomes = agent_runner.run_all(
+            queued, origin=result["expected_origin"], mode=result["mode"], bundle=result["agent_evidence"],
+            python_findings=result["findings"], api_key=s.openai_api_key, base_url=s.openai_base_url, model=model,
+            limits=agent_limits(), budget=budget, agents_dir=s.agents_dir, skills_dir=s.skills_dir, cancel=cancel,
+            on_update=on_update, session=session)
+        cancelled = hb.cancelled or cancel.is_set()
+    analysis = agent_runner.analysis_summary(len(queued), outcomes, model, cancelled)
+    _store_agent_results(conn, project, run_id, result, out, outcomes, analysis)
+    jobs.event(conn, job["id"], "info", analysis["label"])
+    return analysis
+
+
+def _store_agent_results(conn: Any, project: Any, run_id: int, result: dict, out: Path,
+                         outcomes: list, analysis: dict[str, Any]) -> None:
+    findings = [f for o in outcomes if o.status == "completed" for f in o.findings]
+    agents_info = [{"agent": o.agent, "status": o.status, "summary": o.summary, "score": o.score,
+                    "not_assessed": o.not_assessed, "error": o.error, "findings": len(o.findings), "dropped": o.dropped,
+                    "model": o.model, "input_tokens": o.input_tokens, "output_tokens": o.output_tokens}
+                   for o in outcomes]
+    with db.tx(conn):
+        for f in findings:
+            conn.execute(
+                "INSERT INTO findings(run_id, project_id, fingerprint, check_id, category, severity, title, message, "
+                "recommendation, urls_json, evidence_json, fix_policy, policy_reason, source, agent) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?, 'ai', ?)",
+                (run_id, project["id"], f["fingerprint"], f["check_id"], f["category"], f["severity"], redact(f["title"]),
+                 redact(f["message"]), redact(f["recommendation"]), db.dumps(f["urls"]), db.dumps(f["evidence"]),
+                 f["fix_policy"], f["policy_reason"], f["agent"]),
+            )
+        row = conn.execute("SELECT summary_json FROM runs WHERE id=?", (run_id,)).fetchone()
+        summary = db.loads(row["summary_json"], {}) if row else {}
+        summary["analysis"] = analysis
+        conn.execute("UPDATE runs SET summary_json=? WHERE id=?", (db.dumps(summary), run_id))
+        conn.execute("DELETE FROM reports WHERE run_id=?", (run_id,))  # reports made earlier lack the AI findings
+    result["ai_analysis"] = {**analysis, "agents": agents_info, "findings": findings}
+    out.write_text(json.dumps(result, ensure_ascii=False, default=str), encoding="utf-8")
+
+
+def store_audit_result(conn: Any, project: Any, job_id: int, run_id: int, result: dict, path: Path,
+                       analysis: dict[str, Any] | None = None) -> None:
     summary = {"scores": result["scores"], "stack": result["stack"], "stack_evidence": result["stack_evidence"],
                "data_sources": result["data_sources"], "finding_count": len(result["findings"]),
-               "pages_checked": len(result["checked_urls"])}
+               "pages_checked": len(result["checked_urls"]),
+               "analysis": analysis or agent_runner.python_only_summary("not_requested")}
     with db.tx(conn):
         conn.execute(
             "UPDATE runs SET status='succeeded', finished_at=?, stack=?, summary_json=?, limits_json=?, result_path=? WHERE id=?",
@@ -404,8 +561,31 @@ def publish_sandbox_status(conn: Any) -> dict[str, Any]:
     return value
 
 
+AGENTS_STATUS_KEY = "agents_status"
+
+
+def publish_agents_status(conn: Any) -> dict[str, Any]:
+    """What the web app may know about the AI agents: whether a key is configured, never the key."""
+    s = settings()
+    installed = sorted(p.stem for p in s.agents_dir.glob("seo-*.md")) if s.agents_dir.is_dir() else []
+    value = {"at": time.time(), "configured": s.agents_configured, "model": s.agent_model,
+             "models": list(s.allowed_agent_models), "installed": installed,
+             "limits": {"concurrency": s.agent_concurrency, "timeout_s": s.agent_timeout_s,
+                        "max_retries": s.agent_max_retries, "max_output_tokens": s.agent_max_output_tokens,
+                        "audit_token_limit": s.agent_audit_token_limit, "daily_token_limit": s.agent_daily_token_limit},
+             "daily_tokens_used": daily_tokens_used(conn)}
+    conn.execute("INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                 (AGENTS_STATUS_KEY, db.dumps(value)))
+    return value
+
+
 def housekeeping(conn: Any, sched: maintenance.Scheduler) -> None:
     s = settings()
+    if sched.due("agents", 60):
+        try:
+            publish_agents_status(conn)
+        except Exception as exc:
+            print(f"[agents] status failed: {exc}", flush=True)
     if sched.due("sandbox", 60):
         try:
             publish_sandbox_status(conn)
@@ -444,7 +624,8 @@ def main(threads: int | None = None, poll_s: float = 2.0, once: bool = False) ->
         print(f"[recovery] {action}", flush=True)
     n = threads or s.workers
     print(f"Savoir SEO worker {base_id}: {n} thread(s), data {s.data_dir}, sandbox "
-          f"{s.sandbox_url or 'not configured (AI Fix off)'}", flush=True)
+          f"{s.sandbox_url or 'not configured (AI Fix off)'}, AI agents "
+          f"{('on (' + s.agent_model + ')') if s.agents_configured else 'off (no OpenAI API key)'}", flush=True)
     conn.execute("DELETE FROM meta WHERE key LIKE 'worker_heartbeat:%' AND CAST(value AS REAL) < ?", (time.time() - 86400,))
     beat(conn, base_id)
     sched = maintenance.Scheduler()

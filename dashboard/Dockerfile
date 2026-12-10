@@ -1,7 +1,7 @@
 # Savoir SEO images, built from the repository root:
 #
-#   docker build -f dashboard/Dockerfile --target app     -t savoir-seo:1.1.0 .
-#   docker build -f dashboard/Dockerfile --target sandbox -t savoir-seo-sandbox:1.1.0 .
+#   docker build -f dashboard/Dockerfile --target app     -t savoir-seo:1.2.0 .
+#   docker build -f dashboard/Dockerfile --target sandbox -t savoir-seo-sandbox:1.2.0 .
 #
 # app      web app, worker and sandbox launcher (sandboxd): same image, different command.
 # sandbox  what sandboxd starts for each install, build and AI step: Node.js, git-free npm
@@ -56,6 +56,10 @@ RUN grep -v -E '^colorama==' /app/dashboard/requirements.lock > /tmp/req.txt \
 
 # Application: engine scripts + dashboard (no tests, test sites or VCS metadata; see .dockerignore)
 COPY scripts /app/scripts
+# Specialist agent instructions and the skill reference files they cite: the worker sends them to the
+# OpenAI API as the system prompt of each AI specialist agent (engine/agents.py). Text only.
+COPY agents /app/agents
+COPY skills /app/skills
 COPY dashboard/savoir_dashboard /app/dashboard/savoir_dashboard
 COPY release.json LICENSE NOTICE.md /app/
 

@@ -13,6 +13,9 @@
   {% if run and job.status == "succeeded" %}<p><a class="btn" href="/projects/{{ project.id }}/runs/{{ run.id }}">Open findings</a></p>{% endif %}
   {% if job.status == "failed" %}<div class="alert bad">This audit failed: {{ job.message }}</div>{% endif %}
 </div>
+{% if analysis %}{% include "_analysis.html" %}{% elif params.ai_agents %}<div class="alert">AI specialist agents ({{ params.ai_model }}) will run after the Python checks.</div>
+{% elif job.status in ("queued", "running") %}<div class="alert">Python checks only: AI specialist agents are off for this audit.</div>{% endif %}
+{% if agent_runs %}{% include "_agents.html" %}{% endif %}
 <h2>Events</h2>
 <table><tr><th>Time</th><th>Level</th><th>Message</th></tr>
 {% for e in events %}<tr><td class="nowrap small">{{ e.ts|ts }}</td><td>{{ e.level }}</td><td class="small">{{ e.message }}</td></tr>{% endfor %}

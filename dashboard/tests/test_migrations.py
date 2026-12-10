@@ -54,11 +54,14 @@ def test_v1_database_upgrades_and_keeps_data(env, tmp_path):
     _v1_database(path)
     before = _counts(path)
     applied = db.init_db(path)
-    assert applied == ["schema v1 -> v2"]
+    assert applied == ["schema v1 -> v2", "schema v2 -> v3"]
     assert _counts(path) == before
     conn = db.connect(path)
     try:
-        assert db.schema_version(conn) == 2
+        assert db.schema_version(conn) == 3
+        # v3: findings from 1.0/1.1 are Python-check findings; agent_runs exists and is empty.
+        assert {r["source"] for r in conn.execute("SELECT source FROM findings")} == {"python"}
+        assert conn.execute("SELECT COUNT(*) FROM agent_runs").fetchone()[0] == 0
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
         assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         job = conn.execute("SELECT * FROM jobs WHERE id=2").fetchone()

@@ -20,6 +20,15 @@
       </div>
       <label class="inline"><input type="checkbox" name="render" checked> Browser-rendered evidence (Chromium)</label>
       {% if user.is_admin %}<label class="inline small muted"><input type="checkbox" name="simulate_missing_browser"> Test: simulate missing browser runtime</label>{% endif %}
+      {% if agents.configured %}
+      <div class="row">
+        <div><label class="inline"><input type="checkbox" name="ai_agents" checked> Run AI specialist agents (OpenAI) with the Python checks</label></div>
+        <div class="shrink"><label for="ai_model">Model</label><select id="ai_model" name="ai_model">{% for m in agents.models %}<option value="{{ m }}"{% if m == agents.model %} selected{% endif %}>{{ m }}</option>{% endfor %}</select></div>
+      </div>
+      <p class="small muted flush">Up to {{ agents.limits.concurrency }} agents at a time · {{ "{:,}".format(agents.limits.audit_token_limit) }} tokens per audit{% if agents.limits.daily_token_limit %} · {{ "{:,}".format(agents.daily_tokens_used or 0) }} of {{ "{:,}".format(agents.limits.daily_token_limit) }} daily tokens used{% endif %}.</p>
+      {% else %}
+      <p class="small muted">AI specialist agents: off. {{ agents.reason }}</p>
+      {% endif %}
       <p><button type="submit">Run audit</button></p>
     </form>
     {% else %}<p class="muted">Viewers can read audits but not start them.</p>{% endif %}
@@ -29,7 +38,8 @@
     <p class="small">Edit connection: <b>{{ connection.kind }}</b>
       {% if connection.kind == "git" %}({{ connection.config.repo|default("no repo", true) }} @ {{ connection.config.base_branch|default("main", true) }}){% endif %}
       {% if connection.kind == "none" %}<br><span class="muted">Audit Only. Add a git connection in Settings to enable Audit + Fix.</span>{% endif %}</p>
-    <p class="small">AI runtime: {% if ai.available %}<span class="pill st-succeeded">available</span> <span class="muted">({{ ai.auth }}, model {{ ai.model }})</span>{% else %}<span class="pill st-blocked">unavailable</span> <span class="muted">{{ ai.reason }}</span>{% endif %}</p>
+    <p class="small">AI specialist agents (audits): {% if agents.configured %}<span class="pill st-succeeded">on</span> <span class="muted">(OpenAI, default model {{ agents.model }})</span>{% else %}<span class="pill st-blocked">off</span> <span class="muted">Python checks only</span>{% endif %}</p>
+    <p class="small">AI Fix runtime: {% if ai.available %}<span class="pill st-succeeded">available</span> <span class="muted">({{ ai.auth }}, model {{ ai.model }})</span>{% else %}<span class="pill st-blocked">unavailable</span> <span class="muted">{{ ai.reason }}</span>{% endif %}</p>
     <table><tr><th>Integration</th><th>Status</th></tr>
     {% for key, i in integrations.items() %}
       <tr><td>{{ i.label }}{% if i.paid %} <span class="small muted">(paid, opt-in)</span>{% endif %}</td>

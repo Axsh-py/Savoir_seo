@@ -389,6 +389,7 @@ class AuditOptions:
     local_target: bool = False
     pagespeed_key: str = ""
     pagespeed_strategy: str = "mobile"
+    agent_evidence: bool = False  # collect the evidence bundle for the AI specialist agents
 
 
 def _status_probe(fetcher: RecordingFetcher, url: str) -> dict[str, Any]:
@@ -694,6 +695,7 @@ def run_audit(opts: AuditOptions, *, fetcher: Optional[RecordingFetcher] = None,
 
     # Rendered evidence (browser)
     rendering: dict[str, Any] = {"enabled": bool(opts.render), "pages": [], "error": None}
+    rendered_html_by_url: dict[str, str] = {}
     if opts.render and page_html and not isinstance(fetcher, MappedFetcher):
         progress(0.82, "render", "Rendering pages in Chromium")
         try:
@@ -710,6 +712,7 @@ def run_audit(opts: AuditOptions, *, fetcher: Optional[RecordingFetcher] = None,
                     rendering["error"] = err.splitlines()[0][:300]
                     break
                 rendered_html = r["content"]
+                rendered_html_by_url[url] = rendered_html
                 raw_words = len(re.findall(r"\w+", BeautifulSoup(page_html[url], "lxml").get_text(" ")))
                 ren_words = len(re.findall(r"\w+", BeautifulSoup(rendered_html, "lxml").get_text(" ")))
                 rendering["pages"].append({"url": url, "raw_words": raw_words, "rendered_words": ren_words})
@@ -768,6 +771,19 @@ def run_audit(opts: AuditOptions, *, fetcher: Optional[RecordingFetcher] = None,
         for name in ("Google Search Console", "Google Analytics 4", "Backlinks"):
             unavailable.append({"metric": name, "reason": "Integration not configured for this project, or not queried in this run."})
 
+    agent_evidence: Optional[dict[str, Any]] = None
+    if opts.agent_evidence and not isinstance(fetcher, MappedFetcher):
+        progress(0.96, "evidence", "Collecting evidence for the AI specialist agents (llms.txt, AI crawler access)")
+        try:
+            from . import evidence
+
+            agent_evidence = evidence.collect(
+                fetcher, expected_origin, raw_url if opts.mode == "page" else expected_origin + "/", page_html,
+                rendered_html_by_url, fetcher.responses.get(expected_origin + "/robots.txt") or {}, sitemap_urls,
+                checked_urls, _decode)
+        except Exception as exc:
+            unavailable.append({"metric": "AI agent evidence bundle", "reason": f"{type(exc).__name__}: {exc}"[:200]})
+
     findings = fb.result()
     blocked = [c for c in checked_urls if c.get("error") and "robots" in str(c.get("error")).lower()]
     limits = {
@@ -811,6 +827,7 @@ def run_audit(opts: AuditOptions, *, fetcher: Optional[RecordingFetcher] = None,
         "sitemap_urls": sitemap_urls[:500],
         "observations": observations,
         "page_excerpts": {u: h[:EXCERPT_CHARS] for u, h in list(page_html.items())[:20]},
+        "agent_evidence": agent_evidence,
     }
 
 

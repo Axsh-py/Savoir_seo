@@ -21,7 +21,7 @@
 name: savoir-seo-demo
 
 x-app: &app
-  image: ${SAVOIR_SEO_IMAGE:-savoir-seo:1.1.0}
+  image: ${SAVOIR_SEO_IMAGE:-savoir-seo:1.2.0}
   env_file: .env.demo
   environment: &app-env
     SAVOIR_SEO_COOKIE_SECURE: "false"
@@ -37,7 +37,7 @@ x-app: &app
 
 services:
   testsite:
-    image: ${SAVOIR_SEO_IMAGE:-savoir-seo:1.1.0}
+    image: ${SAVOIR_SEO_IMAGE:-savoir-seo:1.2.0}
     build:
       context: ..
       dockerfile: dashboard/Dockerfile
@@ -59,6 +59,10 @@ services:
   worker:
     <<: *app
     command: ["worker"]
+    env_file:
+      - path: .env.demo
+      - path: .env.openai
+        required: false
     environment:
       <<: *app-env
       SAVOIR_SEO_SANDBOX_URL: http://sandboxd:8765
@@ -79,10 +83,10 @@ services:
         condition: service_healthy
 
   sandboxd:
-    image: ${SAVOIR_SEO_IMAGE:-savoir-seo:1.1.0}
+    image: ${SAVOIR_SEO_IMAGE:-savoir-seo:1.2.0}
     command: ["sandboxd"]
     environment:
-      SAVOIR_SEO_SANDBOX_IMAGE: ${SAVOIR_SEO_SANDBOX_IMAGE:-savoir-seo-sandbox:1.1.0}
+      SAVOIR_SEO_SANDBOX_IMAGE: ${SAVOIR_SEO_SANDBOX_IMAGE:-savoir-seo-sandbox:1.2.0}
       SAVOIR_SEO_SANDBOX_VOLUME: ${SAVOIR_SEO_SANDBOX_VOLUME:-savoir-seo-demo-sandbox}
       SAVOIR_SEO_SANDBOX_NETWORK: ${SAVOIR_SEO_SANDBOX_NETWORK:-savoir-seo-sandbox}
       SAVOIR_SEO_SANDBOX_TOKEN_FILE: /control/token
@@ -103,7 +107,7 @@ services:
 
   # Step-container image for sandboxd: docker compose -f docker-compose.demo.yml --profile build build
   sandbox-image:
-    image: ${SAVOIR_SEO_SANDBOX_IMAGE:-savoir-seo-sandbox:1.1.0}
+    image: ${SAVOIR_SEO_SANDBOX_IMAGE:-savoir-seo-sandbox:1.2.0}
     build:
       context: ..
       dockerfile: dashboard/Dockerfile

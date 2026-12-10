@@ -133,6 +133,30 @@ def render(request: Request, ctx: Optional[Ctx], name: str, status_code: int = 2
     return resp
 
 
+AGENTS_STATUS_STALE_S = 180
+LEGACY_ANALYSIS = {"mode": "python_only", "status": "legacy",
+                   "label": "Python checks only: this run was made before AI specialist agents were available."}
+
+
+def agents_status(conn) -> dict[str, Any]:
+    """AI specialist agent availability as the worker last published it. The web app never has the key."""
+    st = ai_runtime.read(conn, "agents_status")
+    if not st:
+        return {"configured": False, "models": [], "reason": "The worker has not reported its AI agent settings yet."}
+    if time.time() - float(st.get("at", 0)) > AGENTS_STATUS_STALE_S:
+        return {**st, "configured": False, "reason": "No recent status from the worker."}
+    if not st.get("configured"):
+        return {**st, "reason": "No OpenAI API key is configured on the worker (SAVOIR_SEO_OPENAI_API_KEY in .env.openai). "
+                                "Audits run the Python checks only."}
+    return st
+
+
+def agent_runs_for(conn, run_id: int) -> list[dict[str, Any]]:
+    order = {"running": 0, "queued": 1, "completed": 2, "failed": 3, "cancelled": 4, "skipped": 5}
+    rows = [dict(r) for r in conn.execute("SELECT * FROM agent_runs WHERE run_id=? ORDER BY id", (run_id,))]
+    return sorted(rows, key=lambda r: (order.get(r["status"], 9), r["id"]))
+
+
 def project_or_error(ctx: Ctx, project_id: int, need: str = "viewer"):
     try:
         return models.project_for(ctx.conn, ctx.user, project_id, need)
@@ -277,7 +301,7 @@ def project_page(request: Request, project_id: int):
         conn_info = models.connection(ctx.conn, project_id)
         return render(request, ctx, "project.html", project=project, role=role, runs=runs, jobs=job_rows,
                       integrations=integ, connection=conn_info, ai=ai_runtime.status(ctx.conn),
-                      max_pages=settings().max_pages_ceiling)
+                      agents=agents_status(ctx.conn), max_pages=settings().max_pages_ceiling)
     finally:
         ctx.conn.close()
 
@@ -301,6 +325,13 @@ async def start_audit(request: Request, project_id: int):
         except ValueError:
             raise HTTPException(400, "Max pages must be a number.") from None
         params = {"mode": mode, "url": url, "max_pages": max_pages, "max_depth": 3, "render": form.get("render") == "on"}
+        agents = agents_status(ctx.conn)
+        params["ai_agents"] = bool(agents.get("configured")) and form.get("ai_agents") == "on"
+        if params["ai_agents"]:
+            model = str(form.get("ai_model") or "").strip() or agents.get("model")
+            if model not in (agents.get("models") or []):
+                raise HTTPException(400, "That AI model is not allowed on this server.")
+            params["ai_model"] = model
         if ctx.user["is_admin"] and form.get("simulate_missing_browser") == "on":
             params["simulate_missing_browser"] = True
         job_id = jobs.enqueue(ctx.conn, project_id, "audit", params, ctx.user["id"])
@@ -323,7 +354,10 @@ def job_page(request: Request, project_id: int, job_id: int):
             fix_id = (db.loads(job["params_json"], {}) or {}).get("fix_job_id")
             return RedirectResponse(f"/projects/{project_id}/fixes/{fix_id}", status_code=303)
         run = ctx.conn.execute("SELECT * FROM runs WHERE job_id=?", (job_id,)).fetchone()
-        return render(request, ctx, "job.html", project=project, job=job, run=run, events=jobs.events(ctx.conn, job_id))
+        params = db.loads(job["params_json"], {}) or {}
+        return render(request, ctx, "job.html", project=project, job=job, run=run, events=jobs.events(ctx.conn, job_id),
+                      params=params, agent_runs=agent_runs_for(ctx.conn, run["id"]) if run else [],
+                      analysis=(db.loads(run["summary_json"], {}) or {}).get("analysis") if run else None)
     finally:
         ctx.conn.close()
 
@@ -351,12 +385,15 @@ def job_api(request: Request, project_id: int, job_id: int):
         if job is None:
             raise HTTPException(404, "Job not found.")
         run = ctx.conn.execute("SELECT id FROM runs WHERE job_id=?", (job_id,)).fetchone()
+        agents = [{"agent": a["agent"], "status": a["status"], "attempts": a["attempts"], "findings": a["finding_count"],
+                   "error": a["error"][:300]} for a in agent_runs_for(ctx.conn, run["id"])] if run else []
         items = []
         if job["kind"] == "fix":
             items = [{"id": i["id"], "finding": i["title"], "state": i["state"], "message": i["message"]}
                      for i in models.fix_items(ctx.conn, project_id, job_id=job_id)]
         return {"id": job["id"], "kind": job["kind"], "status": job["status"], "progress": job["progress"],
-                "stage": job["stage"], "message": job["message"], "run_id": run["id"] if run else None, "items": items}
+                "stage": job["stage"], "message": job["message"], "run_id": run["id"] if run else None, "items": items,
+                "agents": agents}
     finally:
         ctx.conn.close()
 
@@ -374,7 +411,8 @@ def _load_result(run) -> dict[str, Any]:
 
 
 @app.get("/projects/{project_id}/runs/{run_id}", response_class=HTMLResponse)
-def run_page(request: Request, project_id: int, run_id: int, severity: str = "", category: str = "", policy: str = ""):
+def run_page(request: Request, project_id: int, run_id: int, severity: str = "", category: str = "", policy: str = "",
+             source: str = ""):
     ctx = ctx_for(request)
     try:
         project = project_or_error(ctx, project_id)
@@ -386,16 +424,22 @@ def run_page(request: Request, project_id: int, run_id: int, severity: str = "",
         findings = models.findings_for(ctx.conn, run_id)
         cats = sorted({f["category"] for f in findings})
         shown = [f for f in findings if (not severity or f["severity"] == severity) and (not category or f["category"] == category)
-                 and (not policy or f["fix_policy"] == policy)]
+                 and (not policy or f["fix_policy"] == policy) and (not source or f.get("source", "python") == source)]
+        summary = db.loads(run["summary_json"], {}) or {}
+        analysis = summary.get("analysis") or LEGACY_ANALYSIS
+        source_counts = {"python": sum(1 for f in findings if f.get("source", "python") == "python"),
+                         "ai": sum(1 for f in findings if f.get("source") == "ai")}
         latest_fix = {}
         for item in models.fix_items(ctx.conn, project_id):
             latest_fix.setdefault(item["fingerprint"], item)
         other_runs = [r for r in models.runs(ctx.conn, project_id) if r["id"] != run_id and r["status"] == "succeeded"]
         result = _load_result(run)
         conn_info = models.connection(ctx.conn, project_id)
-        return render(request, ctx, "run.html", project=project, role=role, run=run, summary=db.loads(run["summary_json"], {}),
+        return render(request, ctx, "run.html", project=project, role=role, run=run, summary=summary,
                       limits=db.loads(run["limits_json"], {}), findings=shown, all_count=len(findings), categories=cats,
-                      filters={"severity": severity, "category": category, "policy": policy}, latest_fix=latest_fix,
+                      filters={"severity": severity, "category": category, "policy": policy, "source": source},
+                      latest_fix=latest_fix, analysis=analysis, source_counts=source_counts,
+                      agent_runs=agent_runs_for(ctx.conn, run_id), ai_details=result.get("ai_analysis", {}),
                       other_runs=other_runs, checked_urls=result.get("checked_urls", []), metrics=result.get("metrics", {}),
                       connection=conn_info, robots=result.get("robots", {}),
                       fix_block=fix_block_reason(ctx.conn, ctx.user, project_id))
@@ -459,6 +503,8 @@ def report_download(request: Request, project_id: int, run_id: int, fmt: str):
             raise HTTPException(404, "Run not found.") from None
         if run["status"] != "succeeded":
             raise HTTPException(409, "This run did not finish, so there is no report.")
+        if ((db.loads(run["summary_json"], {}) or {}).get("analysis") or {}).get("status") == "running":
+            raise HTTPException(409, "The AI specialist agents of this run are still running. The report is available when they finish.")
         cached = ctx.conn.execute("SELECT * FROM reports WHERE run_id=? AND format=? ORDER BY created_at DESC LIMIT 1", (run_id, fmt)).fetchone()
         path = Path(cached["path"]) if cached and Path(cached["path"]).is_file() else None
         if path is None:
@@ -505,6 +551,9 @@ async def start_fix(request: Request, project_id: int):
                 f = models.finding_for(ctx.conn, project_id, int(raw))
             except (ValueError, models.NotFound):
                 raise HTTPException(404, "Finding not found.") from None
+            if f.get("source") == "ai":
+                raise HTTPException(400, f"'{f['title']}' was found by an AI specialist agent. AI Fix does not act on "
+                                         "AI-agent findings: confirm it and apply the recommendation by hand.")
             ids.append(f["id"])
         try:
             job_id = jobs.enqueue(ctx.conn, project_id, "fix", {"finding_ids": ids}, ctx.user["id"])

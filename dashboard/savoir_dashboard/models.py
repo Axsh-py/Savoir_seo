@@ -391,8 +391,10 @@ def fix_items(conn: sqlite3.Connection, project_id: int, *, job_id: Optional[int
 
 
 def compare_runs(conn: sqlite3.Connection, older_id: int, newer_id: int) -> dict[str, list[dict[str, Any]]]:
-    old = {f["fingerprint"]: f for f in findings_for(conn, older_id)}
-    new = {f["fingerprint"]: f for f in findings_for(conn, newer_id)}
+    # Deterministic checks only: AI-agent findings are worded differently on every run, so they have no
+    # stable identity to compare.
+    old = {f["fingerprint"]: f for f in findings_for(conn, older_id) if f.get("source", "python") == "python"}
+    new = {f["fingerprint"]: f for f in findings_for(conn, newer_id) if f.get("source", "python") == "python"}
     return {
         "new": [new[k] for k in new if k not in old],
         "resolved": [old[k] for k in old if k not in new],

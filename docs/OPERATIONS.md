@@ -9,7 +9,7 @@ backups and restores, updates and rollback.
 | Component | Process | Notes |
 |---|---|---|
 | Web app | `python -m savoir_dashboard serve` | FastAPI, port 8080, never exposed directly: put it behind HTTPS. No Docker access, no AI key |
-| Worker | `python -m savoir_dashboard worker` | Runs audits, fix jobs and push jobs; `SAVOIR_SEO_WORKERS` threads. Runs git and the re-checks; never runs repository code itself |
+| Worker | `python -m savoir_dashboard worker` | Runs audits, fix jobs and push jobs; `SAVOIR_SEO_WORKERS` threads. Runs git, the re-checks and the AI specialist agents of audits (OpenAI API calls, no tools); never runs repository code itself. The only process with the OpenAI key |
 | Sandbox launcher | `python -m savoir_dashboard sandboxd` | The only process with the Docker socket and the AI credential. Starts one throwaway container per install, build or AI step |
 | Step containers | image `savoir-seo-sandbox` | Node.js and the Claude Code CLI only. See [Sandbox](#sandbox) |
 | Audit engine | child process per audit (`savoir_dashboard.engine.runner`) | Killed at `SAVOIR_SEO_AUDIT_TIMEOUT` or on cancel; one crash never takes the worker down |
@@ -27,6 +27,9 @@ backups and restores, updates and rollback.
   build needs (each step container is limited to `SAVOIR_SEO_SANDBOX_MEMORY_MB`, default 3 GB).
 - An Anthropic API key (or a Claude Code OAuth token) for Audit + Fix. Audits and reports
   work without one.
+- Optional: an OpenAI API key for the AI specialist agents in audits (see
+  [AI specialist agents](#ai-specialist-agents-audits)). Without it, audits run the Python
+  checks only and are labelled that way.
 - On cloud servers, block the instance metadata service for containers (see
   [Sandbox](#sandbox)); the isolation check fails until it is unreachable.
 
@@ -38,7 +41,8 @@ cp .env.example .env            # web + worker settings
 python -c "import secrets; print(secrets.token_urlsafe(64))"   # paste into SAVOIR_SEO_SECRET_KEY
 # edit .env: SAVOIR_SEO_DOMAIN, SAVOIR_SEO_DOCKER_GID, limits. Never put AI keys in .env.
 cp .env.ai.example .env.ai      # ANTHROPIC_API_KEY: read only by sandboxd
-chmod 600 .env .env.ai
+cp .env.openai.example .env.openai   # optional: SAVOIR_SEO_OPENAI_API_KEY, read only by the worker
+chmod 600 .env .env.ai .env.openai
 stat -c %g /var/run/docker.sock   # put this number in .env as SAVOIR_SEO_DOCKER_GID (sandboxd needs the socket)
 mkdir -p backups && sudo chown 10001 backups                                 # backups land here, outside Docker
 docker compose --profile build build   # app image + sandbox step image
@@ -51,7 +55,7 @@ docker compose exec worker python -m savoir_dashboard sandbox-check --with-ai
 Open `https://<SAVOIR_SEO_DOMAIN>/`, sign in, add
 users under **Users**, and add websites (administrators only).
 
-`.env` and `.env.ai` hold secrets. Keep them out of git (both are ignored), readable only by
+`.env`, `.env.ai` and `.env.openai` hold secrets. Keep them out of git (both are ignored), readable only by
 the deployment user, and in your secrets manager (see [Encryption key](#encryption-key)).
 Passwords are never passed on the command line; `create-user` and `reset-password` read
 them from an environment variable or a prompt.
@@ -105,6 +109,82 @@ iptables -I DOCKER-USER -s "$(docker network inspect savoir-seo-sandbox -f '{{(i
 
 (on AWS, also require IMDSv2 with a hop limit of 1). Re-run the isolation check afterwards.
 
+## AI specialist agents (audits)
+
+An audit can run the repository's specialist agents alongside the Python checks, through
+the OpenAI API. This is the dashboard's version of the full-audit orchestrator
+(`skills/seo-audit/SKILL.md`, step 3): the agent instructions are the repository's own
+`agents/seo-*.md` files and the skill reference files they cite, copied into the image and
+sent as each agent's system prompt. Code: `dashboard/savoir_dashboard/engine/agents.py`
+(selection, prompts, OpenAI calls, validation) and `engine/evidence.py` (evidence bundle).
+
+**How a run works**
+
+1. The Python audit runs as before (crawl, checks, rendering). With agents on, it also
+   collects an evidence bundle: per page, the head metadata, headings, JSON-LD, links, image
+   alt coverage and a bounded text excerpt (raw HTML, plus the rendered DOM for rendered
+   pages); for the site, robots.txt, sitemap URLs, `/llms.txt`, `/llms-full.txt` and the
+   homepage fetched with AI crawler user agents (OAI-SearchBot, GPTBot, ChatGPT-User,
+   ClaudeBot, Claude-SearchBot, PerplexityBot, Googlebot, Bingbot).
+2. The worker picks the specialists as the orchestrator does:
+
+   | Agent | When |
+   |---|---|
+   | seo-technical, seo-content, seo-schema, seo-geo, seo-agentic, seo-sxo | every audit |
+   | seo-sitemap | site audits |
+   | seo-performance | when the run has PageSpeed data (project integration) |
+   | seo-local | Local Service signals: local business JSON-LD, or a phone link with an address or map link |
+   | seo-ecommerce | shop signals: Product/Offer JSON-LD, cart or checkout text, Shopify |
+   | seo-cluster, seo-visual, seo-backlinks, seo-google, seo-dataforseo, seo-maps, seo-posthog, seo-drift | skipped, with the reason: they need tools or data the dashboard runtime does not give agents (SERP, screenshots, provider APIs, MCP servers) |
+
+3. Each agent is one Chat Completions request with a strict JSON schema. It has no tools:
+   it reads the evidence bundle and the list of Python findings, and is told to treat page
+   content as untrusted data, not to repeat Python findings, and to list what it could not
+   assess instead of guessing. AI assistant visibility is never measured.
+4. Every AI finding must cite a URL of the audited site; findings without one are dropped
+   (counted on the run page). Quoted excerpts are checked against the bundle: a finding is
+   `verified` when a quote is found, `unverified` when not. AI findings are stored with
+   `source='ai'` and the agent name, always as **proposals**: AI Fix refuses them (web app
+   and worker). They do not change the health score, which stays the Python score. Run
+   comparison uses the Python findings only.
+
+**What users see.** The job page shows every agent as queued, running, completed, failed
+or skipped, live. The run page says either **AI agent audit** (all planned agents
+completed), **Incomplete AI agent audit** (some failed or hit a limit), or **Python checks
+only** (no key, agents turned off, or none completed), and filters findings by source.
+Reports (PDF, HTML, Excel) list AI findings marked `[AI agent <name>]` with their evidence,
+the analysis label in the limitations, and the GEO agent's AI readiness summary.
+
+**Configure** (`dashboard/.env.openai`, read only by the worker; see `.env.openai.example`):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SAVOIR_SEO_OPENAI_API_KEY` | none | Turns the agents on. Never stored in the database, shown in the UI, logs, job events or reports |
+| `SAVOIR_SEO_AGENT_MODEL` | `gpt-5-mini` | Default model |
+| `SAVOIR_SEO_AGENT_MODELS` | none | Other models editors may choose per audit (comma-separated) |
+| `SAVOIR_SEO_AGENT_REASONING_EFFORT` | unset | Reasoning models: `minimal`, `low`, `medium`, `high` |
+| `SAVOIR_SEO_AGENT_CONCURRENCY` | 3 | Agents running at once, per audit |
+| `SAVOIR_SEO_AGENT_TIMEOUT` | 180 | Seconds per request |
+| `SAVOIR_SEO_AGENT_MAX_RETRIES` | 2 | Retries on timeouts, HTTP 429 and 5xx (exponential backoff, `Retry-After` honoured). 401, 400 and quota errors are not retried |
+| `SAVOIR_SEO_AGENT_MAX_OUTPUT_TOKENS` | 8000 | Per request (reasoning tokens count) |
+| `SAVOIR_SEO_AGENT_MAX_INPUT_CHARS` | 120000 | Prompt size per agent; the bundle is shrunk to fit |
+| `SAVOIR_SEO_AGENT_AUDIT_TOKEN_LIMIT` | 600000 | All agents of one audit. An agent that would pass it is skipped, not run |
+| `SAVOIR_SEO_AGENT_DAILY_TOKEN_LIMIT` | 3000000 | Whole server per UTC day (0 = none). Usage is counted in the database (`meta`, `agent_tokens:<date>`) |
+
+The web app never has the key: the worker publishes whether agents are configured, the
+allowed models and the limits (`meta.agents_status`, refreshed every minute), and the
+audit form offers the agents only when they are. The worker re-checks the model of every
+queued audit against its own list. Restart the worker after changing `.env.openai`:
+
+```bash
+docker compose up -d worker
+docker compose logs worker | grep "AI agents"   # "AI agents on (gpt-5-mini)" or "off (no OpenAI API key)"
+```
+
+Token use per agent and per run is on the run page. To check a key end to end, run a
+single-page audit with the agents on and open the run: every planned agent should show
+`completed`, and the banner should say **AI agent audit**.
+
 ## Build presets
 
 Builds run one of a fixed set of presets, chosen by an administrator per website. There
@@ -142,7 +222,7 @@ certificate for `SAVOIR_SEO_DOMAIN`, redirects HTTP to HTTPS and sends HSTS. Kee
 `GET /healthz` (no sign-in) returns:
 
 ```json
-{"status": "ok", "database": "ok", "version": "1.1.0", "worker_last_seen_s": 12.3, "worker": "ok", "queued_jobs": 0}
+{"status": "ok", "database": "ok", "version": "1.2.0", "worker_last_seen_s": 12.3, "worker": "ok", "queued_jobs": 0}
 ```
 
 - `status: degraded` means the database answers but no worker heartbeat was seen within
@@ -238,6 +318,11 @@ user does not belong to returns 404. A website always keeps at least one active 
   logs, build logs, AI output and reports. Git tokens stay in the worker.
 - The AI credential lives only in `.env.ai` (or, for the local demo, a read-only Claude Code
   login file) and only `sandboxd` reads it. It is passed to AI step containers only.
+- The OpenAI key for audit agents lives only in `.env.openai`, and only the worker reads it.
+  It goes to the OpenAI API in the `Authorization` header and nowhere else: not to the web
+  app, sandboxd, build containers, the database, job events or reports. `sk-…` values are
+  redacted wherever the dashboard stores or shows text. Use a project-scoped key with a
+  spending limit set in the OpenAI dashboard, on top of the token limits above.
 - Use fine-grained repository tokens with read access and permission to push branches.
   Savoir SEO pushes only `savoir-seo/fix-<job>` branches, and only when an owner authorises it.
 
@@ -309,11 +394,13 @@ counts recorded in the backup, plus how many stored credentials the current key 
 
 The schema is versioned (`meta.schema_version`). On start, web and worker apply pending
 migrations in one transaction, after a pre-migration snapshot, and check foreign keys. A
-database from a newer release is refused rather than modified. 1.1.0 migrates schema 1 to 2.
+database from a newer release is refused rather than modified. 1.1.0 migrates schema 1 to 2;
+1.2.0 migrates 2 to 3 (finding source and agent columns, `agent_runs`). Existing findings
+become `source='python'` and existing runs are shown as "Python checks only".
 
 ## Rollback
 
-Images are tagged by version (`savoir-seo:1.1.0`, `savoir-seo-sandbox:1.1.0`). A database
+Images are tagged by version (`savoir-seo:1.2.0`, `savoir-seo-sandbox:1.2.0`). A database
 migrated to a newer schema cannot be opened by an older release. To roll back: stop the
 stack, restore the backup (or the `pre-migration` snapshot) taken before the update, set the
 previous image tags (`SAVOIR_SEO_IMAGE`, `SAVOIR_SEO_SANDBOX_IMAGE` in `.env`), and

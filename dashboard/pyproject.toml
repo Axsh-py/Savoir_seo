@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "savoir-seo-dashboard"
-version = "1.1.0"
+version = "1.2.0"
 description = "Savoir SEO hosted dashboard: multi-website audits, reports and AI Audit + Fix."
 requires-python = ">=3.11,<3.15"
 license = { text = "MIT" }

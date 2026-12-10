@@ -3,12 +3,13 @@
 {% block content %}
 <div class="crumbs"><a href="/">Websites</a> / <a href="/projects/{{ project.id }}">{{ project.name }}</a> / <a href="/projects/{{ project.id }}/runs/{{ run.id }}">Run {{ run.id }}</a> / Finding</div>
 <h1>{{ finding.title }}</h1>
-<p class="sub"><span class="pill sev-{{ finding.severity }}">{{ finding.severity }}</span> · {{ finding.category }} · <span class="src">{{ finding.check_id }}</span> · fix policy <span class="pill pol-{{ finding.fix_policy }}">{{ finding.fix_policy }}</span></p>
+<p class="sub"><span class="pill sev-{{ finding.severity }}">{{ finding.severity }}</span> · {{ finding.category }} · {% if finding.source == "ai" %}<span class="pill st-needs_review">AI agent</span> <span class="src">{{ finding.agent }}</span> <span class="src">{{ finding.evidence.model }}</span>{% else %}<span class="pill st-blocked">Python check</span> <span class="src">{{ finding.check_id }}</span>{% endif %} · fix policy <span class="pill pol-{{ finding.fix_policy }}">{{ finding.fix_policy }}</span></p>
 <div class="card">
   <p class="flush">{{ finding.message }}</p>
   {% if finding.recommendation %}<p><b>Recommendation.</b> {{ finding.recommendation }}</p>{% endif %}
   {% if finding.policy_reason %}<p class="small muted">Why this policy: {{ finding.policy_reason }}</p>{% endif %}
-  {% if role in ("editor", "owner") and fix_block %}<p class="small muted">{{ fix_block }}</p>
+  {% if finding.source == "ai" %}<p class="small muted">Found by the {{ finding.agent }} AI agent (confidence {{ finding.evidence.confidence }}). Confirm it against the evidence below before acting; AI Fix does not act on AI-agent findings.</p>
+  {% elif role in ("editor", "owner") and fix_block %}<p class="small muted">{{ fix_block }}</p>
   {% elif role in ("editor", "owner") and run.status == "succeeded" %}
   <form method="post" action="/projects/{{ project.id }}/fixes" data-confirm="Start an AI fix job for this finding? Changes go to a separate branch; nothing is merged or deployed.">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="finding_id" value="{{ finding.id }}">
@@ -25,9 +26,17 @@
 <p class="small">Source: <span class="src">{{ finding.evidence.source|default("check") }}</span>
   <span class="muted">(raw = server HTML as fetched; rendered = Chromium DOM; http = response status/headers)</span>
   {% if finding.evidence.truncated %} · evidence truncated{% endif %}</p>
+{% if finding.source == "ai" %}
+<p class="small">Evidence status: <b>{{ finding.evidence.evidence_status }}</b> <span class="muted">(verified = at least one quoted excerpt was found in the evidence the audit collected; unverified = a quote was not found; observation = no quote given)</span></p>
+<table><tr><th>URL</th><th>Agent's observation</th><th>Quoted excerpt</th><th>Quote found in evidence</th></tr>
+{% for item in finding.evidence.get("items", []) %}<tr><td class="url">{{ item.url }}</td><td class="small">{{ item.observed }}</td><td class="small"><pre>{{ item.quote or "—" }}</pre></td>
+<td>{% if item.verified is none %}<span class="muted">—</span>{% elif item.verified %}<span class="pill st-succeeded">yes</span>{% else %}<span class="pill st-failed">no</span>{% endif %}</td></tr>{% endfor %}
+</table>
+{% else %}
 <table><tr><th>URL</th><th>Observed</th></tr>
 {% for item in finding.evidence.get("items", []) %}<tr><td class="url">{{ item.url }}</td><td><pre>{{ item.observed|tojson_pretty }}</pre></td></tr>{% endfor %}
 </table>
+{% endif %}
 
 {% if observations %}
 <h2>Page signals (raw HTML)</h2>
