@@ -5,6 +5,53 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Savoir SEO dashboard [1.1.0] - Unreleased
+
+Production hardening of the hosted dashboard. The toolkit (plugin, skills, scripts) is unchanged
+at 1.0.0. Schema 1 databases migrate to schema 2 on start, after an automatic snapshot.
+
+### Security
+
+- Only administrators add websites and change repository, build and local-target settings;
+  enforced on the server and re-checked by the worker for every job.
+- Free-text install and build commands are replaced by build presets (`npm`, `npm-install`,
+  `static`). Connections saved with 1.0 commands and queued jobs carrying commands are refused.
+- Dependency installs, site builds and the AI agent run in throwaway sandbox containers
+  started by a separate launcher (`sandboxd`), the only service with the Docker socket and
+  the AI credential. Step containers run as an unprivileged user with no capabilities, a
+  read-only root, resource limits, only the job's checkout, no network for builds, and a
+  dedicated image without dashboard code or settings. The AI agent gets file tools scoped to
+  the checkout and only the credential it needs (a Claude Code login's access token, never
+  the refresh token).
+- The worker drives git with its own git directory, no hooks, no fsmonitor, a protocol
+  allow-list and a header-borne token, so files in a checkout cannot make it run code. A
+  symlinked build output directory and credential-shaped diffs are refused.
+- `sandbox-check [--with-ai]` verifies the isolation in Docker. AI Fix stays off for team
+  users until it passes on the current sandbox profile (image content and container spec).
+- Sign-in limits are stored in the database; failed sign-ins take constant time.
+
+### Added
+
+- Users: disable/enable and password reset (sessions revoked), self-service password change,
+  `reset-password` command. A website always keeps one active owner.
+- Website archiving and restore.
+- Push jobs: pushing a fix branch runs in the background with status, cancel and a timeout.
+- Housekeeping: expired sessions and old sign-in attempts are purged; checkouts of finished fix
+  jobs are removed after `SAVOIR_SEO_WORKSPACE_RETENTION_HOURS`, keeping evidence and branches.
+- Versioned SQLite migrations with pre-migration snapshots.
+- `backup`, `restore` and `verify-key` commands: checksummed archives outside the data volume
+  with a key fingerprint, verified restores onto a fresh volume.
+- Dashboard tests in CI.
+
+### Changed
+
+- Audit cancellation stops the engine within about a second; fix jobs stop the running git,
+  sandbox or re-check step.
+- The AI key moved from `.env` to `.env.ai`, read only by `sandboxd`; the unused worker AI key
+  code is gone.
+
+---
+
 ## Savoir SEO [1.0.0] - 2026-12-03
 
 First Savoir SEO release, forked from claude-seo v2.7.1 (commit b209a09).

@@ -1,8 +1,14 @@
-"""SQLite persistence: schema, migrations and a connection helper.
+"""SQLite persistence: schema, versioned migrations and a connection helper.
 
 SQLite in WAL mode serves one web process and several worker threads or
 processes on the same host. Every connection sets a busy timeout so short
 write contention waits instead of failing.
+
+Schema versions: ``SCHEMA_V1`` is the 1.0.0 schema and is never edited. Each later
+version is a list of statements in ``MIGRATIONS``. ``init_db`` creates version 1 if
+the file is new, then applies every pending migration in one ``BEGIN IMMEDIATE``
+transaction (so the web app and the worker cannot migrate at the same time), after
+taking a consistent snapshot to ``<data>/backups/pre-migration-v<N>-<time>.sqlite3``.
 """
 
 from __future__ import annotations
@@ -16,9 +22,10 @@ from typing import Any, Iterator
 
 from .config import settings
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
-SCHEMA = """
+# Version 1 (Savoir SEO 1.0.0). Frozen: change the schema with a migration instead.
+SCHEMA_V1 = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
 CREATE TABLE IF NOT EXISTS users (
@@ -212,17 +219,118 @@ def tx(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
         conn.execute("COMMIT")
 
 
-def init_db(path: Path | None = None) -> None:
-    conn = connect(path)
+# Version 2 (1.1.0): push jobs, persistent login rate limiting, project archiving,
+# password-change tracking, workspace cleanup bookkeeping, missing indexes.
+_JOBS_V2 = """
+CREATE TABLE jobs_v2 (
+    id INTEGER PRIMARY KEY,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('audit', 'fix', 'push')),
+    status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'succeeded', 'failed', 'cancelled')),
+    params_json TEXT NOT NULL DEFAULT '{}',
+    progress REAL NOT NULL DEFAULT 0,
+    stage TEXT NOT NULL DEFAULT 'queued',
+    message TEXT NOT NULL DEFAULT '',
+    created_by INTEGER REFERENCES users(id),
+    created_at REAL NOT NULL,
+    started_at REAL,
+    finished_at REAL,
+    heartbeat_at REAL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    worker_id TEXT,
+    cancel_requested INTEGER NOT NULL DEFAULT 0,
+    workspace_cleaned_at REAL
+)"""
+_JOB_COLUMNS_V1 = ("id, project_id, kind, status, params_json, progress, stage, message, created_by, created_at, "
+                   "started_at, finished_at, heartbeat_at, attempts, worker_id, cancel_requested")
+
+MIGRATIONS: dict[int, list[str]] = {
+    2: [
+        _JOBS_V2,
+        f"INSERT INTO jobs_v2({_JOB_COLUMNS_V1}) SELECT {_JOB_COLUMNS_V1} FROM jobs",
+        "DROP TABLE jobs",
+        "ALTER TABLE jobs_v2 RENAME TO jobs",
+        "CREATE INDEX jobs_status ON jobs(status, created_at)",
+        "CREATE INDEX jobs_project ON jobs(project_id, created_at)",
+        "ALTER TABLE users ADD COLUMN password_changed_at REAL",
+        "ALTER TABLE projects ADD COLUMN archived_at REAL",
+        "ALTER TABLE projects ADD COLUMN archived_by INTEGER REFERENCES users(id)",
+        "CREATE TABLE login_attempts (id INTEGER PRIMARY KEY, key TEXT NOT NULL, ts REAL NOT NULL)",
+        "CREATE INDEX login_attempts_key ON login_attempts(key, ts)",
+        "CREATE INDEX sessions_expires ON sessions(expires_at)",
+        "CREATE INDEX sessions_user ON sessions(user_id)",
+        "CREATE INDEX job_events_job ON job_events(job_id, id)",
+        "CREATE INDEX fix_items_job ON fix_items(job_id)",
+        "CREATE INDEX findings_project ON findings(project_id, fingerprint)",
+    ],
+}
+assert max(MIGRATIONS) == SCHEMA_VERSION
+
+
+class MigrationError(RuntimeError):
+    pass
+
+
+def schema_version(conn: sqlite3.Connection) -> int:
+    has_meta = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta'").fetchone()
+    if not has_meta:
+        return 0
+    row = conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+    return int(row[0]) if row else 0
+
+
+def snapshot(conn: sqlite3.Connection, dest: Path) -> Path:
+    """Consistent copy of a live database (SQLite online backup API)."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    target = sqlite3.connect(str(dest))
     try:
-        conn.executescript(SCHEMA)
-        conn.execute(
-            "INSERT INTO meta(key, value) VALUES('schema_version', ?) "
-            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            (str(SCHEMA_VERSION),),
-        )
+        conn.backup(target)
+    finally:
+        target.close()
+    return dest
+
+
+def init_db(path: Path | None = None) -> list[str]:
+    """Create or upgrade the database. Returns a description of each migration applied."""
+    db_path = path or settings().db_path
+    conn = connect(db_path)
+    applied: list[str] = []
+    try:
+        version = schema_version(conn)
+        if version == 0:
+            conn.executescript(SCHEMA_V1)
+            conn.execute("INSERT INTO meta(key, value) VALUES('schema_version', '1') "
+                         "ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+            version = 1
+        if version > SCHEMA_VERSION:
+            raise MigrationError(f"Database schema v{version} is newer than this release (v{SCHEMA_VERSION}). "
+                                 "Run the matching release or restore a backup.")
+        if version == SCHEMA_VERSION:
+            return applied
+        has_data = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] > 0
+        if has_data:
+            stamp = time.strftime("%Y%m%dT%H%M%S")
+            snapshot(conn, db_path.parent / "backups" / f"pre-migration-v{version}-{stamp}.sqlite3")
+        conn.execute("PRAGMA foreign_keys=OFF")  # table rebuilds; must be set outside a transaction
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            current = schema_version(conn)  # another process may have migrated meanwhile
+            for target in range(current + 1, SCHEMA_VERSION + 1):
+                for statement in MIGRATIONS[target]:
+                    conn.execute(statement)
+                conn.execute("UPDATE meta SET value=? WHERE key='schema_version'", (str(target),))
+                applied.append(f"schema v{target - 1} -> v{target}")
+            problems = conn.execute("PRAGMA foreign_key_check").fetchall()
+            if problems:
+                raise MigrationError(f"Foreign key check failed after migration: {[tuple(p) for p in problems[:5]]}")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+        conn.execute("COMMIT")
+        conn.execute("PRAGMA foreign_keys=ON")
     finally:
         conn.close()
+    return applied
 
 
 def now() -> float:

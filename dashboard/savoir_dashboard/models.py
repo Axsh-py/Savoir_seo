@@ -67,6 +67,89 @@ def user_by_id(conn: sqlite3.Connection, user_id: int) -> Optional[sqlite3.Row]:
     return conn.execute("SELECT * FROM users WHERE id = ? AND disabled = 0", (user_id,)).fetchone()
 
 
+def any_user_by_id(conn: sqlite3.Connection, user_id: int) -> Optional[sqlite3.Row]:
+    """Including disabled users (administration pages only)."""
+    return conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+
+
+def revoke_sessions(conn: sqlite3.Connection, user_id: int, keep_token_hash: Optional[str] = None) -> int:
+    if keep_token_hash:
+        cur = conn.execute("DELETE FROM sessions WHERE user_id=? AND token_hash<>?", (user_id, keep_token_hash))
+    else:
+        cur = conn.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
+    return cur.rowcount or 0
+
+
+def set_password(conn: sqlite3.Connection, user_id: int, password: str, *, keep_token_hash: Optional[str] = None) -> int:
+    """Change a password and sign the user out everywhere (except, optionally, the current session)."""
+    from .security import MIN_PASSWORD_LEN
+
+    if len(password) < MIN_PASSWORD_LEN:
+        raise ValueError(f"Passwords need at least {MIN_PASSWORD_LEN} characters.")
+    with db.tx(conn):
+        conn.execute("UPDATE users SET password_hash=?, password_changed_at=? WHERE id=?",
+                     (hash_password(password), db.now(), user_id))
+        n = revoke_sessions(conn, user_id, keep_token_hash)
+    conn.execute("DELETE FROM login_attempts WHERE key=?",
+                 (f"email:{(any_user_by_id(conn, user_id) or {'email': ''})['email']}",))
+    return n
+
+
+def sole_owner_projects(conn: sqlite3.Connection, user_id: int) -> list[sqlite3.Row]:
+    """Active projects where this user is the only active owner."""
+    return conn.execute(
+        "SELECT p.id, p.name FROM projects p JOIN memberships m ON m.project_id=p.id AND m.user_id=? AND m.role='owner' "
+        "WHERE p.archived=0 AND NOT EXISTS (SELECT 1 FROM memberships m2 JOIN users u ON u.id=m2.user_id "
+        "  WHERE m2.project_id=p.id AND m2.role='owner' AND m2.user_id<>? AND u.disabled=0) ORDER BY p.name",
+        (user_id, user_id)).fetchall()
+
+
+def set_disabled(conn: sqlite3.Connection, actor: sqlite3.Row, user_id: int, disabled: bool) -> None:
+    target = any_user_by_id(conn, user_id)
+    if target is None:
+        raise NotFound("User not found.")
+    if disabled:
+        if target["id"] == actor["id"]:
+            raise ValueError("You cannot disable your own account.")
+        if target["is_admin"]:
+            others = conn.execute("SELECT COUNT(*) FROM users WHERE is_admin=1 AND disabled=0 AND id<>?", (user_id,)).fetchone()[0]
+            if others == 0:
+                raise ValueError("This is the last active administrator.")
+        sole = sole_owner_projects(conn, user_id)
+        if sole:
+            names = ", ".join(r["name"] for r in sole[:5])
+            raise ValueError(f"This user is the only active owner of: {names}. Make someone else an owner first, "
+                             "or archive those websites.")
+    with db.tx(conn):
+        conn.execute("UPDATE users SET disabled=? WHERE id=?", (int(disabled), user_id))
+        if disabled:
+            revoke_sessions(conn, user_id)
+
+
+# --- login throttling (persistent, shared by every web process) -------------
+
+LOGIN_WINDOW_S = 900
+LOGIN_MAX_PER_EMAIL = 8
+LOGIN_MAX_PER_IP = 40
+
+
+def login_blocked(conn: sqlite3.Connection, email: str, ip: str) -> bool:
+    since = db.now() - LOGIN_WINDOW_S
+    count = lambda key: conn.execute("SELECT COUNT(*) FROM login_attempts WHERE key=? AND ts>?", (key, since)).fetchone()[0]  # noqa: E731
+    return count(f"email:{email.strip().lower()}") >= LOGIN_MAX_PER_EMAIL or (bool(ip) and count(f"ip:{ip}") >= LOGIN_MAX_PER_IP)
+
+
+def record_login_failure(conn: sqlite3.Connection, email: str, ip: str) -> None:
+    now = db.now()
+    conn.execute("INSERT INTO login_attempts(key, ts) VALUES (?, ?)", (f"email:{email.strip().lower()}", now))
+    if ip:
+        conn.execute("INSERT INTO login_attempts(key, ts) VALUES (?, ?)", (f"ip:{ip}", now))
+
+
+def clear_login_failures(conn: sqlite3.Connection, email: str) -> None:
+    conn.execute("DELETE FROM login_attempts WHERE key=?", (f"email:{email.strip().lower()}",))
+
+
 # --- projects and permissions ----------------------------------------------
 
 
@@ -98,6 +181,8 @@ def projects_for(conn: sqlite3.Connection, user: sqlite3.Row) -> list[sqlite3.Ro
 
 
 def create_project(conn: sqlite3.Connection, user: sqlite3.Row, name: str, base_url: str) -> int:
+    if not user["is_admin"]:
+        raise PermissionDenied("Only administrators can add websites.")
     url = normalize_site_url(base_url)
     cur = conn.execute(
         "INSERT INTO projects(name, base_url, created_by, created_at) VALUES (?,?,?,?)",
@@ -111,16 +196,50 @@ def create_project(conn: sqlite3.Connection, user: sqlite3.Row, name: str, base_
 
 
 def set_member(conn: sqlite3.Connection, project_id: int, user_id: int, role: Optional[str]) -> None:
-    if role is None:
-        conn.execute("DELETE FROM memberships WHERE project_id=? AND user_id=?", (project_id, user_id))
-        return
-    if role not in ROLE_RANK:
+    """Add, change or remove a member. A project always keeps at least one active owner."""
+    if role is not None and role not in ROLE_RANK:
         raise ValueError("Unknown role")
-    conn.execute(
-        "INSERT INTO memberships(project_id, user_id, role) VALUES (?,?,?) "
-        "ON CONFLICT(project_id, user_id) DO UPDATE SET role=excluded.role",
-        (project_id, user_id, role),
-    )
+    with db.tx(conn):
+        current = conn.execute("SELECT role FROM memberships WHERE project_id=? AND user_id=?", (project_id, user_id)).fetchone()
+        if current and current["role"] == "owner" and role != "owner":
+            others = conn.execute(
+                "SELECT COUNT(*) FROM memberships m JOIN users u ON u.id=m.user_id "
+                "WHERE m.project_id=? AND m.role='owner' AND m.user_id<>? AND u.disabled=0", (project_id, user_id)).fetchone()[0]
+            if others == 0:
+                raise ValueError("A website needs at least one active owner. Make someone else an owner first.")
+        if role is None:
+            conn.execute("DELETE FROM memberships WHERE project_id=? AND user_id=?", (project_id, user_id))
+        else:
+            conn.execute(
+                "INSERT INTO memberships(project_id, user_id, role) VALUES (?,?,?) "
+                "ON CONFLICT(project_id, user_id) DO UPDATE SET role=excluded.role",
+                (project_id, user_id, role),
+            )
+
+
+def archive_project(conn: sqlite3.Connection, user: sqlite3.Row, project_id: int) -> int:
+    """Hide a website and cancel its queued jobs. Data is kept. Refused while a job is running."""
+    with db.tx(conn):
+        running = conn.execute("SELECT COUNT(*) FROM jobs WHERE project_id=? AND status='running'", (project_id,)).fetchone()[0]
+        if running:
+            raise ValueError("A job is running for this website. Wait for it or cancel it, then archive.")
+        cur = conn.execute("UPDATE jobs SET status='cancelled', cancel_requested=1, finished_at=?, stage='cancelled', "
+                           "message='Cancelled: website archived' WHERE project_id=? AND status='queued'", (db.now(), project_id))
+        conn.execute("UPDATE projects SET archived=1, archived_at=?, archived_by=? WHERE id=?", (db.now(), user["id"], project_id))
+        db.log_action(conn, user["id"], project_id, "project.archive", f"{cur.rowcount or 0} queued job(s) cancelled")
+    return cur.rowcount or 0
+
+
+def restore_project(conn: sqlite3.Connection, user: sqlite3.Row, project_id: int) -> None:
+    if not user["is_admin"]:
+        raise PermissionDenied("Only administrators can restore archived websites.")
+    conn.execute("UPDATE projects SET archived=0, archived_at=NULL, archived_by=NULL WHERE id=?", (project_id,))
+    db.log_action(conn, user["id"], project_id, "project.restore", "")
+
+
+def archived_projects(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute("SELECT p.*, u.email AS archived_by_email FROM projects p LEFT JOIN users u ON u.id=p.archived_by "
+                        "WHERE p.archived=1 ORDER BY p.archived_at DESC").fetchall()
 
 
 def members(conn: sqlite3.Connection, project_id: int) -> list[sqlite3.Row]:
@@ -146,6 +265,9 @@ def connection(conn: sqlite3.Connection, project_id: int, *, with_secrets: bool 
 
 def save_connection(conn: sqlite3.Connection, user: sqlite3.Row, project_id: int, kind: str,
                     config: dict[str, Any], secret_updates: dict[str, str]) -> None:
+    """Store a connection. ``config`` must come from presets.clean_connection_form (administrators only)."""
+    if not user["is_admin"]:
+        raise PermissionDenied("Only administrators can change a website's repository and build settings.")
     current = conn.execute("SELECT secret_enc FROM connections WHERE project_id=?", (project_id,)).fetchone()
     secrets = decrypt_json(current["secret_enc"]) if current else {}
     for k, v in secret_updates.items():

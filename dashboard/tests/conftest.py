@@ -20,13 +20,13 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("SAVOIR_SEO_SECRET_KEY", "test-secret-key-" + "x" * 40)
     monkeypatch.delenv("SAVOIR_SEO_ALLOW_LOCAL_TARGETS", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    for var in ("SAVOIR_SEO_SANDBOX_URL", "SAVOIR_SEO_SANDBOX_ROOT", "SAVOIR_SEO_ALLOW_LOCAL_REPOS"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("SAVOIR_SEO_SANDBOX_TOKEN_FILE", str(tmp_path / "control" / "token"))
     from savoir_dashboard import config, db
 
     config.reset_settings()
     db.init_db()
-    from savoir_dashboard import app as app_module
-
-    app_module._login_failures.clear()
     yield tmp_path
     config.reset_settings()
 
@@ -53,12 +53,24 @@ def users(conn):
     return ids
 
 
+def make_project(conn, users, owner="alice", name="Site A", url="https://www.example.com/"):
+    """Administrators add websites; ``owner`` becomes the project's owner."""
+    from savoir_dashboard import models
+
+    admin = models.user_by_id(conn, users["admin"])
+    pid = models.create_project(conn, admin, name, url)
+    if owner != "admin":
+        models.set_member(conn, pid, users[owner], "owner")
+        models.set_member(conn, pid, users["admin"], None)
+    return pid
+
+
 class Browser:
     """TestClient wrapper that logs in and sends the page's CSRF token."""
 
-    def __init__(self, client, email):
+    def __init__(self, client, email, password=PASSWORD):
         self.c = client
-        r = client.post("/login", data={"email": email, "password": PASSWORD}, follow_redirects=False)
+        r = client.post("/login", data={"email": email, "password": password}, follow_redirects=False)
         assert r.status_code == 303, r.text
 
     def csrf(self, page="/"):

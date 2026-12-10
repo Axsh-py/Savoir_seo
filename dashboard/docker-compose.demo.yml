@@ -1,20 +1,34 @@
-# Savoir SEO local demo: dashboard + worker + the bundled local test site, all in Docker.
-# Not for production (no HTTPS, local-target allowlist on). Production: docker-compose.yml.
+# Savoir SEO local demo / staging: dashboard + worker + sandbox launcher + the bundled local
+# test site, all in Docker. Not for production (no HTTPS, local-target and local-repo allowlists
+# on). Production: docker-compose.yml.
 #
-#   docker compose -f docker-compose.demo.yml --env-file .env.demo up -d --build
+#   docker compose -f docker-compose.demo.yml --env-file .env.demo --profile build build
+#   docker compose -f docker-compose.demo.yml --env-file .env.demo up -d
+#   docker compose -f docker-compose.demo.yml --env-file .env.demo exec worker \
+#       python -m savoir_dashboard sandbox-check --with-ai
 #
-# Dashboard: http://127.0.0.1:8080   Test site ("live" site with seeded defects): http://127.0.0.1:4810
+# A second, independent copy (for example staging next to the demo) needs its own project name,
+# host ports and sandbox volume:
+#   SAVOIR_DEMO_WEB_PORT=8090 SAVOIR_DEMO_SITE_PORT=4820 SAVOIR_SEO_SANDBOX_VOLUME=savoir-seo-staging-sandbox \
+#   docker compose -p savoir-seo-staging -f docker-compose.demo.yml --env-file .env.demo up -d
+#
+# Dashboard: http://127.0.0.1:${SAVOIR_DEMO_WEB_PORT:-8080}
+# Test site ("live" site with seeded defects): http://127.0.0.1:${SAVOIR_DEMO_SITE_PORT:-4810}
 #
 # web and worker share the test site's network namespace, so http://127.0.0.1:4810 is the
-# same site for the browser, the auditor and the fix re-checks (its build bakes in that origin).
+# same site for the auditor and the fix re-checks (its build bakes in that origin). The AI
+# credential goes to sandboxd only, never to web or worker.
 name: savoir-seo-demo
 
 x-app: &app
-  image: savoir-seo:1.0.0
+  image: ${SAVOIR_SEO_IMAGE:-savoir-seo:1.1.0}
   env_file: .env.demo
-  environment:
+  environment: &app-env
     SAVOIR_SEO_COOKIE_SECURE: "false"
     SAVOIR_SEO_ALLOW_LOCAL_TARGETS: "127.0.0.1:4810"
+    # The web app validates connection settings and the worker re-checks them: both need the
+    # same allow-list. Fix branches are cloned from and pushed to this test-site repo only.
+    SAVOIR_SEO_ALLOW_LOCAL_REPOS: /repos/savoir-demo-repo
   volumes:
     - demo-data:/data
   network_mode: "service:testsite"
@@ -23,16 +37,17 @@ x-app: &app
 
 services:
   testsite:
-    image: savoir-seo:1.0.0
+    image: ${SAVOIR_SEO_IMAGE:-savoir-seo:1.1.0}
     build:
       context: ..
       dockerfile: dashboard/Dockerfile
+      target: app
     entrypoint: ["python", "-m", "savoir_dashboard.engine.preview", "--dir", "/site", "--host", "0.0.0.0", "--port", "4810"]
     volumes:
       - ../testsites/savoir-demo-rr/build/client:/site:ro
     ports:
-      - "127.0.0.1:8080:8080"   # dashboard (web shares this network namespace)
-      - "127.0.0.1:4810:4810"   # test site
+      - "127.0.0.1:${SAVOIR_DEMO_WEB_PORT:-8080}:8080"   # dashboard (web shares this network namespace)
+      - "127.0.0.1:${SAVOIR_DEMO_SITE_PORT:-4810}:4810"  # test site
     healthcheck:
       disable: true
     restart: unless-stopped
@@ -44,14 +59,60 @@ services:
   worker:
     <<: *app
     command: ["worker"]
+    environment:
+      <<: *app-env
+      SAVOIR_SEO_SANDBOX_URL: http://sandboxd:8765
+      SAVOIR_SEO_SANDBOX_ROOT: /sandbox-work
+      SAVOIR_SEO_SANDBOX_TOKEN_FILE: /control/token
     healthcheck:
       disable: true
     volumes:
       - demo-data:/data
-      # Standalone git repo of the test site (tools/make_testsite_repo.py); fix branches are pushed here.
+      - sandbox-work:/sandbox-work
+      - sandbox-control:/control:ro
+      # Standalone git repo of the test site (tools/make_testsite_repo.py).
       - ${SAVOIR_DEMO_REPO:?set SAVOIR_DEMO_REPO}:/repos/savoir-demo-repo
-      # This machine's Claude Code login, read-only, for the AI fix agent (or set ANTHROPIC_API_KEY in .env.demo).
-      - ${CLAUDE_CREDENTIALS:?set CLAUDE_CREDENTIALS}:/home/savoir/.claude/.credentials.json:ro
+    depends_on:
+      testsite:
+        condition: service_started
+      sandboxd:
+        condition: service_healthy
+
+  sandboxd:
+    image: ${SAVOIR_SEO_IMAGE:-savoir-seo:1.1.0}
+    command: ["sandboxd"]
+    environment:
+      SAVOIR_SEO_SANDBOX_IMAGE: ${SAVOIR_SEO_SANDBOX_IMAGE:-savoir-seo-sandbox:1.1.0}
+      SAVOIR_SEO_SANDBOX_VOLUME: ${SAVOIR_SEO_SANDBOX_VOLUME:-savoir-seo-demo-sandbox}
+      SAVOIR_SEO_SANDBOX_NETWORK: ${SAVOIR_SEO_SANDBOX_NETWORK:-savoir-seo-sandbox}
+      SAVOIR_SEO_SANDBOX_TOKEN_FILE: /control/token
+    group_add: ["${SAVOIR_SEO_DOCKER_GID:-0}"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - sandbox-control:/control
+      # This machine's Claude Code login, read-only, for the AI step. sandboxd passes only its
+      # short-lived access token to the AI step container, never the refresh token.
+      - ${CLAUDE_CREDENTIALS:?set CLAUDE_CREDENTIALS}:/secrets/claude-credentials.json:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8765/healthz"]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    restart: unless-stopped
+
+  # Step-container image for sandboxd: docker compose -f docker-compose.demo.yml --profile build build
+  sandbox-image:
+    image: ${SAVOIR_SEO_SANDBOX_IMAGE:-savoir-seo-sandbox:1.1.0}
+    build:
+      context: ..
+      dockerfile: dashboard/Dockerfile
+      target: sandbox
+    profiles: ["build"]
+    network_mode: none
 
 volumes:
   demo-data:
+  sandbox-control:
+  sandbox-work:
+    name: ${SAVOIR_SEO_SANDBOX_VOLUME:-savoir-seo-demo-sandbox}

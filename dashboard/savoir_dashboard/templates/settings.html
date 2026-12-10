@@ -23,12 +23,16 @@
 </div>
 
 <h2>Source connection (Audit + Fix)</h2>
+{% if legacy %}<div class="alert bad">This connection still has free-text commands from an earlier release
+({% for k, v in legacy.items() %}<span class="src">{{ k }}: {{ v }}</span>{% if not loop.last %}, {% endif %}{% endfor %}).
+They are no longer run. {% if user.is_admin %}Choose a build preset below and save.{% else %}An administrator must choose a build preset.{% endif %}</div>{% endif %}
+{% if user.is_admin %}
 <div class="card">
 <form method="post" action="/projects/{{ project.id }}/settings/connection">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <label for="kind">Connection type</label>
   <select id="kind" name="kind">
-    {% for k, label in [("none", "None (Audit Only)"), ("git", "Git repository (GitHub, GitLab, Bitbucket, any HTTPS or local git)"), ("wordpress", "WordPress (diagnosis only in this release)"), ("shopify", "Shopify (diagnosis only in this release)")] %}
+    {% for k, label in [("none", "None (Audit Only)"), ("git", "Git repository (HTTPS)"), ("wordpress", "WordPress (diagnosis only in this release)"), ("shopify", "Shopify (diagnosis only in this release)")] %}
     <option value="{{ k }}"{% if connection.kind == k %} selected{% endif %}>{{ label }}</option>{% endfor %}
   </select>
   <div class="row">
@@ -36,17 +40,28 @@
     <div class="shrink"><label for="bb">Base branch</label><input id="bb" type="text" name="base_branch" value="{{ connection.config.base_branch|default('main') }}"></div>
   </div>
   <div class="row">
-    <div><label for="ic">Install command</label><input id="ic" type="text" name="install_command" value="{{ connection.config.install_command|default('npm ci') }}"></div>
-    <div><label for="bc">Build command</label><input id="bc" type="text" name="build_command" value="{{ connection.config.build_command|default('npm run build') }}"></div>
-    <div><label for="od">Static output directory</label><input id="od" type="text" name="output_dir" value="{{ connection.config.output_dir|default('build/client') }}"></div>
+    <div><label for="preset">Build preset</label>
+      <select id="preset" name="preset">
+        {% for key, p in BUILD_PRESETS.items() %}<option value="{{ key }}"{% if connection.config.preset == key %} selected{% endif %}>{{ p.label }}</option>{% endfor %}
+      </select></div>
+    <div><label for="od">Static output directory (relative)</label><input id="od" type="text" name="output_dir" value="{{ connection.config.output_dir|default('build/client') }}"></div>
   </div>
+  <p class="small muted">Installs and builds run only as the preset's fixed commands, inside an isolated container that sees nothing but this
+  website's checkout (builds have no network). {% if allowed_repos %}Local repositories allowed by the operator: {{ allowed_repos|join(", ") }}.{% endif %}</p>
   <label for="cms">CMS admin URL (WordPress / Shopify)</label><input id="cms" type="url" name="cms_url" value="{{ connection.config.cms_url|default('') }}">
   <label for="tok">Access token (repository read + push to branches) {% if connection.has_secret %}<span class="pill st-succeeded">stored</span>{% endif %}</label>
-  <input id="tok" type="password" name="git_token" autocomplete="new-password" placeholder="{{ 'Leave empty to keep the stored token' if connection.has_secret else 'Optional for public or local repositories' }}">
-  <p class="small muted">Use a fine-grained token limited to this repository. Savoir SEO pushes only <span class="src">savoir-seo/fix-*</span> branches and only after an owner authorizes it.</p>
+  <input id="tok" type="password" name="git_token" autocomplete="new-password" placeholder="{{ 'Leave empty to keep the stored token' if connection.has_secret else 'Optional for public repositories' }}">
+  {% if connection.has_secret %}<label class="inline small"><input type="checkbox" name="clear_token"> Remove the stored token</label>{% endif %}
+  <p class="small muted">Use a fine-grained token limited to this repository. It stays on the worker: it is never given to builds or to the AI.
+  Savoir SEO pushes only <span class="src">savoir-seo/fix-*</span> branches and only after an owner authorizes it; it never merges or deploys.</p>
   <p><button type="submit">Save connection</button></p>
 </form>
 </div>
+{% else %}
+<div class="card"><p class="flush small">Connection: <b>{{ connection.kind }}</b>{% if connection.kind == "git" %} · {{ connection.config.repo }} @ {{ connection.config.base_branch|default("main", true) }}
+  · preset <span class="src">{{ connection.config.preset|default("none", true) }}</span> · output <span class="src">{{ connection.config.output_dir }}</span>{% endif %}.</p>
+  <p class="small muted">Only administrators can change the repository and build settings.</p></div>
+{% endif %}
 
 <h2>Integrations</h2>
 {% for key, i in integrations.items() %}
@@ -84,4 +99,16 @@
 </form>
 </div>
 {% else %}<p class="small muted">Administrators can add existing users to this website.</p>{% endif %}
+<p class="small muted">Every website keeps at least one active owner.</p>
+
+<h2>Archive website</h2>
+<div class="card">
+<form method="post" action="/projects/{{ project.id }}/archive" data-confirm="Archive this website? Queued jobs are cancelled. Data is kept and an administrator can restore it.">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <p class="flush small">Archiving hides the website from everyone and cancels its queued jobs. Audits, reports and fix history are kept;
+  an administrator can restore it. Type the website name <b>{{ project.name }}</b> to confirm.</p>
+  <div class="row"><div><input type="text" name="confirm" autocomplete="off" aria-label="Website name"></div>
+  <div class="shrink"><button type="submit" class="secondary">Archive website</button></div></div>
+</form>
+</div>
 {% endblock %}

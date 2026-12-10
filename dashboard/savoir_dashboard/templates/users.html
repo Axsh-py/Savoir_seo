@@ -2,11 +2,30 @@
 {% block title %}Users{% endblock %}
 {% block content %}
 <h1>Users</h1>
-{% if saved %}<div class="alert ok">User created.</div>{% endif %}
+{% if saved %}<div class="alert ok">{{ {"1": "User created.", "disabled": "User disabled and signed out everywhere.", "enabled": "User enabled.", "password": "Password reset. The user was signed out everywhere."}.get(saved, "Saved.") }}</div>{% endif %}
 {% if error %}<div class="alert bad">{{ error }}</div>{% endif %}
-<table><tr><th>Email</th><th>Name</th><th>Admin</th><th>Status</th><th>Created</th></tr>
-{% for u in users %}<tr><td>{{ u.email }}</td><td>{{ u.name }}</td><td>{{ "yes" if u.is_admin else "" }}</td><td>{{ "disabled" if u.disabled else "active" }}</td><td class="small nowrap">{{ u.created_at|ts }}</td></tr>{% endfor %}
+<table><tr><th>Email</th><th>Name</th><th>Admin</th><th>Status</th><th>Created</th><th>Password changed</th><th>Actions</th></tr>
+{% for u in users %}<tr>
+  <td>{{ u.email }}</td><td>{{ u.name }}</td><td>{{ "yes" if u.is_admin else "" }}</td>
+  <td><span class="pill st-{{ 'blocked' if u.disabled else 'succeeded' }}">{{ "disabled" if u.disabled else "active" }}</span></td>
+  <td class="small nowrap">{{ u.created_at|ts }}</td><td class="small nowrap">{{ u.password_changed_at|ts }}</td>
+  <td class="small">
+    {% if u.id != user.id %}
+    <form method="post" action="/admin/users/{{ u.id }}/status" class="inline-form" data-confirm="{{ 'Enable' if u.disabled else 'Disable' }} {{ u.email }}?{{ '' if u.disabled else ' They are signed out everywhere.' }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="{{ 'enable' if u.disabled else 'disable' }}">
+      <button class="secondary" type="submit">{{ "Enable" if u.disabled else "Disable" }}</button>
+    </form>
+    {% endif %}
+    <details><summary>Reset password</summary>
+      <form method="post" action="/admin/users/{{ u.id }}/password" data-confirm="Set a new password for {{ u.email }}? They are signed out everywhere.">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="password" name="password" minlength="{{ MIN_PASSWORD_LEN }}" autocomplete="new-password" aria-label="New password for {{ u.email }}" required>
+        <button class="secondary" type="submit">Set password</button>
+      </form>
+    </details>
+  </td></tr>{% endfor %}
 </table>
+
 <h2>Add user</h2>
 <div class="card">
 <form method="post" action="/admin/users">
@@ -14,11 +33,24 @@
   <div class="row">
     <div><label for="ue">Email</label><input id="ue" type="email" name="email" required></div>
     <div><label for="un">Name</label><input id="un" type="text" name="name"></div>
-    <div><label for="up">Initial password (12+ characters)</label><input id="up" type="password" name="password" minlength="12" autocomplete="new-password" required></div>
+    <div><label for="up">Initial password ({{ MIN_PASSWORD_LEN }}+ characters)</label><input id="up" type="password" name="password" minlength="{{ MIN_PASSWORD_LEN }}" autocomplete="new-password" required></div>
   </div>
-  <label class="inline"><input type="checkbox" name="is_admin"> Administrator (manages users and local test targets; sees all websites)</label>
+  <label class="inline"><input type="checkbox" name="is_admin"> Administrator (adds websites, sets repository and build settings, manages users; sees all websites)</label>
   <p><button type="submit">Create user</button></p>
 </form>
-<p class="small muted">New users see only the websites they are added to (Settings → Members).</p>
+<p class="small muted">New users see only the websites they are added to (Settings → Members). Disabling a user or resetting a password signs them out everywhere.</p>
+</div>
+
+<h2>AI Fix sandbox</h2>
+<div class="card">
+  <p class="flush small">Status: {% if ai.available %}<span class="pill st-succeeded">available</span> ({{ ai.auth }}, image <span class="src">{{ ai.image }}</span>){% else %}<span class="pill st-blocked">unavailable</span> {{ ai.reason }}{% endif %}</p>
+  <p class="small">Isolation check: {% if check.current %}<span class="pill st-succeeded">passed</span> {{ check.at|ts }} on image <span class="src">{{ check.image }}</span>
+    {% elif check.at %}<span class="pill st-failed">{{ "passed for another image" if check.passed else "failed" }}</span> {{ check.at|ts }}
+    {% else %}<span class="pill st-blocked">never run</span>{% endif %}</p>
+  {% if check.results %}<details><summary>Check details</summary><table><tr><th>Check</th><th>Result</th><th>Detail</th></tr>
+    {% for r in check.results %}<tr><td class="small">{{ r.name }}</td><td><span class="pill st-{{ 'succeeded' if r.ok else 'failed' }}">{{ "pass" if r.ok else "fail" }}</span></td><td class="small">{{ r.detail }}</td></tr>{% endfor %}
+  </table></details>{% endif %}
+  <p class="small muted">Team users can start AI fixes only after the isolation check passes for the running release. Run it on the server:
+  <span class="src">docker compose exec worker python -m savoir_dashboard sandbox-check</span></p>
 </div>
 {% endblock %}

@@ -9,7 +9,11 @@ dashboard shows the same state whatever process ran the job.
 Recovery: a running job whose heartbeat is older than SAVOIR_SEO_HEARTBEAT_STALE
 belongs to a worker that died. Audit jobs are re-queued (they are idempotent)
 until SAVOIR_SEO_MAX_ATTEMPTS; fix jobs are marked failed with their unfinished
-items, because a half-applied fix must be looked at, not silently repeated.
+items, because a half-applied fix must be looked at, not silently repeated; push
+jobs are marked failed (the owner can push again).
+
+Fix and push jobs of one project never run at the same time (they share the
+project's repository mirror). Jobs of archived projects are never claimed.
 """
 
 from __future__ import annotations
@@ -29,12 +33,13 @@ class JobConflict(Exception):
 
 def enqueue(conn: sqlite3.Connection, project_id: int, kind: str, params: dict[str, Any], user_id: Optional[int]) -> int:
     with db.tx(conn):
-        if kind == "fix":
+        if kind in ("fix", "push"):
             busy = conn.execute(
-                "SELECT id FROM jobs WHERE project_id=? AND kind='fix' AND status IN ('queued','running')", (project_id,)
+                "SELECT id, kind FROM jobs WHERE project_id=? AND kind IN ('fix','push') AND status IN ('queued','running')",
+                (project_id,),
             ).fetchone()
             if busy:
-                raise JobConflict(f"Fix job #{busy['id']} is still running for this project.")
+                raise JobConflict(f"{busy['kind'].capitalize()} job #{busy['id']} is still queued or running for this project.")
         cur = conn.execute(
             "INSERT INTO jobs(project_id, kind, status, params_json, created_by, created_at, stage, message) "
             "VALUES (?,?, 'queued', ?,?,?, 'queued', 'Waiting for a worker')",
@@ -51,9 +56,10 @@ def claim(conn: sqlite3.Connection, worker_id: str) -> Optional[sqlite3.Row]:
         row = conn.execute(
             "UPDATE jobs SET status='running', worker_id=?, started_at=COALESCE(started_at, ?), heartbeat_at=?, "
             "attempts=attempts+1, stage='starting', message='Started' "
-            "WHERE id = (SELECT j.id FROM jobs j WHERE j.status='queued' AND NOT (j.kind='fix' AND EXISTS ("
-            "  SELECT 1 FROM jobs r WHERE r.project_id=j.project_id AND r.kind='fix' AND r.status='running'))"
-            "  ORDER BY j.created_at LIMIT 1) RETURNING *",
+            "WHERE id = (SELECT j.id FROM jobs j JOIN projects p ON p.id=j.project_id "
+            "  WHERE j.status='queued' AND p.archived=0 AND NOT (j.kind IN ('fix','push') AND EXISTS ("
+            "  SELECT 1 FROM jobs r WHERE r.project_id=j.project_id AND r.kind IN ('fix','push') AND r.status='running'))"
+            "  ORDER BY j.created_at, j.id LIMIT 1) RETURNING *",
             (worker_id, db.now(), db.now()),
         ).fetchone()
     return row
@@ -90,8 +96,20 @@ def finish(conn: sqlite3.Connection, job_id: int, status: str, message: str) -> 
 
 def request_cancel(conn: sqlite3.Connection, job_id: int) -> None:
     conn.execute("UPDATE jobs SET cancel_requested=1 WHERE id=? AND status IN ('queued','running')", (job_id,))
-    conn.execute("UPDATE jobs SET status='cancelled', finished_at=?, stage='cancelled', message='Cancelled before start' "
-                 "WHERE id=? AND status='queued'", (db.now(), job_id))
+    cur = conn.execute("UPDATE jobs SET status='cancelled', finished_at=?, stage='cancelled', message='Cancelled before start' "
+                       "WHERE id=? AND status='queued'", (db.now(), job_id))
+    if cur.rowcount:
+        event(conn, job_id, "info", "Cancelled before a worker started it.")
+    else:
+        event(conn, job_id, "info", "Cancellation requested; the worker stops the job within a few seconds.")
+
+
+def latest_push(conn: sqlite3.Connection, project_id: int, fix_job_id: int) -> Optional[sqlite3.Row]:
+    """The most recent push job for a fix job (params are stored as canonical JSON)."""
+    return conn.execute(
+        "SELECT * FROM jobs WHERE project_id=? AND kind='push' AND params_json=? ORDER BY id DESC LIMIT 1",
+        (project_id, db.dumps({"fix_job_id": fix_job_id})),
+    ).fetchone()
 
 
 def recover_stale(conn: sqlite3.Connection, stale_after_s: int, max_attempts: int) -> list[str]:
@@ -109,8 +127,10 @@ def recover_stale(conn: sqlite3.Connection, stale_after_s: int, max_attempts: in
             event(conn, job["id"], "warning", f"Worker {job['worker_id']} stopped responding; audit re-queued (attempt {job['attempts']} of {max_attempts}).")
             actions.append(f"requeued audit job {job['id']}")
         else:
-            reason = ("the worker stopped during a fix job; partial changes stay on the fix branch for review"
-                      if job["kind"] == "fix" else f"the worker stopped {job['attempts']} time(s) during this audit")
+            reason = {
+                "fix": "the worker stopped during a fix job; partial changes stay on the fix branch for review",
+                "push": "the worker stopped during the push; check the repository, then push again",
+            }.get(job["kind"], f"the worker stopped {job['attempts']} time(s) during this audit")
             finish(conn, job["id"], "failed", f"Interrupted: {reason}.")
             conn.execute("UPDATE fix_items SET state='failed', message='Interrupted: the worker stopped before this item finished. Not fixed.', "
                          "updated_at=? WHERE job_id=? AND state IN ('pending','running')", (db.now(), job["id"]))

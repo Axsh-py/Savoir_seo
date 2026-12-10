@@ -1,14 +1,25 @@
-# Savoir SEO: web + worker + Caddy (automatic HTTPS). Run from this directory:
-#   cp .env.example .env   # fill in SAVOIR_SEO_SECRET_KEY, SAVOIR_SEO_DOMAIN, ANTHROPIC_API_KEY
-#   docker compose up -d --build
+# Savoir SEO: web + worker + sandbox launcher + Caddy (automatic HTTPS). Run from this directory:
+#   cp .env.example .env         # SAVOIR_SEO_SECRET_KEY, SAVOIR_SEO_DOMAIN (never AI keys here)
+#   cp .env.ai.example .env.ai   # ANTHROPIC_API_KEY for AI Fix (read only by sandboxd)
+#   docker compose --profile build build   # app image + sandbox step image
+#   docker compose up -d
 #   docker compose run --rm web create-user you@example.com --admin --password-env INITIAL_PASSWORD
+#   docker compose exec worker python -m savoir_dashboard sandbox-check --with-ai
+#
+# Isolation (docs/OPERATIONS.md, "Sandbox"):
+#   web       database + app secret; no Docker access, no AI key, no route to sandboxd.
+#   worker    database + app secret + git tokens; runs git and the re-checks; asks sandboxd to run
+#             install/build/AI steps; never has the Docker socket or the AI key.
+#   sandboxd  the only service with the Docker socket and the AI key; never sees /data or .env.
+#             Each step runs in a throwaway container that mounts only that job's checkout.
 name: savoir-seo
 
 x-app: &app
-  image: savoir-seo:1.0.0
+  image: ${SAVOIR_SEO_IMAGE:-savoir-seo:1.1.0}
   build:
     context: ..
     dockerfile: dashboard/Dockerfile
+    target: app
   env_file: .env
   volumes:
     - savoir-data:/data
@@ -22,17 +33,66 @@ services:
     environment:
       # Only Caddy can reach this port (not published), so its X-Forwarded-* headers are trusted.
       SAVOIR_SEO_TRUSTED_PROXIES: "*"
+    networks: [default]
 
   worker:
     <<: *app
     command: ["worker"]
+    environment:
+      SAVOIR_SEO_SANDBOX_URL: http://sandboxd:8765
+      SAVOIR_SEO_SANDBOX_ROOT: /sandbox-work
+      SAVOIR_SEO_SANDBOX_TOKEN_FILE: /control/token
+    volumes:
+      - savoir-data:/data
+      - sandbox-work:/sandbox-work
+      - sandbox-control:/control:ro
+    networks: [default, control]
     # The worker has no HTTP port; the web service's /healthz reports the worker heartbeat.
     healthcheck:
       disable: true
     depends_on:
       web:
         condition: service_healthy
+      sandboxd:
+        condition: service_healthy
     stop_grace_period: 60s
+
+  sandboxd:
+    image: ${SAVOIR_SEO_IMAGE:-savoir-seo:1.1.0}
+    command: ["sandboxd"]
+    # Not .env: sandboxd never receives the app secret key or database settings.
+    env_file:
+      - path: .env.ai
+        required: false
+    environment:
+      SAVOIR_SEO_SANDBOX_IMAGE: ${SAVOIR_SEO_SANDBOX_IMAGE:-savoir-seo-sandbox:1.1.0}
+      SAVOIR_SEO_SANDBOX_VOLUME: ${SAVOIR_SEO_SANDBOX_VOLUME:-savoir-seo-sandbox-work}
+      SAVOIR_SEO_SANDBOX_NETWORK: ${SAVOIR_SEO_SANDBOX_NETWORK:-savoir-seo-sandbox}
+      SAVOIR_SEO_SANDBOX_TOKEN_FILE: /control/token
+    # Docker socket access: the socket's group id on the host (stat -c %g /var/run/docker.sock).
+    group_add: ["${SAVOIR_SEO_DOCKER_GID:-0}"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - sandbox-control:/control
+    networks: [control]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8765/healthz"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    restart: unless-stopped
+
+  # Builds the step-container image sandboxd runs (never started as a service):
+  #   docker compose --profile build build sandbox-image
+  sandbox-image:
+    image: ${SAVOIR_SEO_SANDBOX_IMAGE:-savoir-seo-sandbox:1.1.0}
+    build:
+      context: ..
+      dockerfile: dashboard/Dockerfile
+      target: sandbox
+    profiles: ["build"]
+    network_mode: none
 
   caddy:
     image: caddy:2.10
@@ -45,8 +105,32 @@ services:
       - caddy-data:/data
       - caddy-config:/config
     depends_on: [web]
+    networks: [default]
+
+  # One-off backup to ./backups on the host (outside every Docker volume):
+  #   docker compose --profile tools run --rm backup
+  backup:
+    image: ${SAVOIR_SEO_IMAGE:-savoir-seo:1.1.0}
+    profiles: ["tools"]
+    command: ["backup", "--out", "/backups", "--keep", "14"]
+    env_file: .env
+    volumes:
+      - savoir-data:/data   # read by the backup; WAL mode needs the -shm file writable
+      - ./backups:/backups
+    network_mode: none
+    restart: "no"
+
+networks:
+  default:
+  # worker <-> sandboxd only. internal: no route to the internet or to web.
+  control:
+    internal: true
 
 volumes:
   savoir-data:
+  sandbox-work:
+    # Fixed name: sandboxd mounts sub-paths of this volume into step containers by name.
+    name: ${SAVOIR_SEO_SANDBOX_VOLUME:-savoir-seo-sandbox-work}
+  sandbox-control:
   caddy-data:
   caddy-config:

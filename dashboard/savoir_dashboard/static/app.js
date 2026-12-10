@@ -4,8 +4,7 @@
   document.querySelectorAll(".progress > div[data-width]").forEach(function (d) {
     d.style.width = Math.round(parseFloat(d.getAttribute("data-width") || "0") * 100) + "%";
   });
-  var box = document.querySelector("[data-job-poll]");
-  if (box) {
+  document.querySelectorAll("[data-job-poll]").forEach(function (box) {
     var url = box.getAttribute("data-job-poll");
     var bar = box.querySelector(".progress > div");
     var stage = box.querySelector("[data-stage]");
@@ -26,7 +25,7 @@
     };
     var initial = box.getAttribute("data-status");
     if (initial === "queued" || initial === "running") setTimeout(tick, 1500);
-  }
+  });
   var all = document.querySelector("[data-select-all]");
   if (all) {
     all.addEventListener("change", function () {

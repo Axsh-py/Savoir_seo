@@ -1,12 +1,6 @@
 """Authentication, CSRF, server-side permissions and per-project isolation."""
-import re
-
+from conftest import make_project as _project
 from savoir_dashboard import db, models
-
-
-def _project(conn, users, owner="alice", name="Site A", url="https://www.example.com/"):
-    user = models.user_by_id(conn, users[owner])
-    return models.create_project(conn, user, name, url)
 
 
 def test_pages_require_login(app_client):
@@ -34,10 +28,10 @@ def test_bad_login_and_rate_limit(app_client, users):
 
 
 def test_csrf_required(browser_for):
-    alice = browser_for("alice")
-    r = alice.post("/projects", {"name": "X", "base_url": "https://www.example.com/", "csrf": "forged"})
+    admin = browser_for("admin")
+    r = admin.post("/projects", {"name": "X", "base_url": "https://www.example.com/", "csrf": "forged"})
     assert r.status_code == 403
-    r = alice.post("/projects", {"name": "X", "base_url": "https://www.example.com/"})
+    r = admin.post("/projects", {"name": "X", "base_url": "https://www.example.com/"})
     assert r.status_code == 303
 
 
@@ -87,22 +81,21 @@ def test_audit_must_stay_on_project_origin(browser_for, conn, users):
 
 
 def test_private_targets_need_admin_allowlist(browser_for, conn, users):
+    pid = _project(conn, users, "alice", "Local", "http://127.0.0.1:9/")
     alice = browser_for("alice")
-    r = alice.post("/projects", {"name": "Local", "base_url": "http://127.0.0.1:9/"})
-    pid = int(re.search(r"/projects/(\d+)", r.headers["location"]).group(1)) if r.status_code == 303 else None
-    if pid:
-        # Non-admins cannot set a local target, so the audit is refused by the URL safety checks later.
-        alice.post(f"/projects/{pid}/settings/project", {"name": "Local", "base_url": "http://127.0.0.1:9/", "local_target": "127.0.0.1:9"},
+    # Owners who are not administrators cannot set a local target, so the URL safety checks refuse the audit later.
+    r = alice.post(f"/projects/{pid}/settings/project", {"name": "Local", "base_url": "http://127.0.0.1:9/", "local_target": "127.0.0.1:9"},
                    page=f"/projects/{pid}/settings")
-        assert conn.execute("SELECT local_target FROM projects WHERE id=?", (pid,)).fetchone()[0] is None
+    assert r.status_code == 303
+    assert conn.execute("SELECT local_target FROM projects WHERE id=?", (pid,)).fetchone()[0] is None
 
 
 def test_secrets_never_reach_the_browser(browser_for, conn, users):
     pid = _project(conn, users)
-    alice = browser_for("alice")
+    alice, admin = browser_for("alice"), browser_for("admin")
     secret = "ghp_" + "Z" * 36
-    r = alice.post(f"/projects/{pid}/settings/connection", {"kind": "git", "repo": "https://github.com/example/site.git",
-                   "base_branch": "main", "build_command": "npm run build", "output_dir": "dist", "git_token": secret},
+    r = admin.post(f"/projects/{pid}/settings/connection", {"kind": "git", "repo": "https://github.com/example/site.git",
+                   "base_branch": "main", "preset": "npm", "output_dir": "dist", "git_token": secret},
                    page=f"/projects/{pid}/settings")
     assert r.status_code == 303
     psi = "AIza" + "Q" * 35
@@ -115,8 +108,8 @@ def test_secrets_never_reach_the_browser(browser_for, conn, users):
     assert secret not in row["secret_enc"] and secret not in row["config_json"]
     assert models.connection(conn, pid, with_secrets=True)["secrets"]["git_token"] == secret
     # Saving again with an empty token keeps the stored one.
-    alice.post(f"/projects/{pid}/settings/connection", {"kind": "git", "repo": "https://github.com/example/site.git",
-               "build_command": "npm run build", "output_dir": "dist", "git_token": ""}, page=f"/projects/{pid}/settings")
+    admin.post(f"/projects/{pid}/settings/connection", {"kind": "git", "repo": "https://github.com/example/site.git",
+               "preset": "npm", "output_dir": "dist", "git_token": ""}, page=f"/projects/{pid}/settings")
     assert models.connection(conn, pid, with_secrets=True)["secrets"]["git_token"] == secret
     log = " ".join(r["detail"] or "" for r in conn.execute("SELECT detail FROM audit_log"))
     assert secret not in log and psi not in log

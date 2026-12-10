@@ -58,6 +58,12 @@ class Settings:
     ai_max_turns: int
     allowed_local_targets: tuple[str, ...] = field(default_factory=tuple)
     python_exe: str = ""
+    allowed_local_repos: tuple[str, ...] = field(default_factory=tuple)
+    push_timeout_s: int = 300
+    workspace_retention_h: int = 72
+    sandbox_url: str = ""
+    sandbox_token_file: str = ""
+    sandbox_root: str = ""
 
     @property
     def db_path(self) -> Path:
@@ -70,6 +76,15 @@ class Settings:
     @property
     def workspaces_dir(self) -> Path:
         return self.data_dir / "workspaces"
+
+    @property
+    def checkouts_dir(self) -> Path:
+        """Fix checkouts the sandbox containers see (one sub-path per job). Outside the data volume."""
+        return Path(self.sandbox_root) if self.sandbox_root else self.data_dir / "sandbox-work"
+
+    @property
+    def sandbox_configured(self) -> bool:
+        return bool(self.sandbox_url)
 
 
 def _find_claude_bin() -> str:
@@ -123,6 +138,12 @@ def load_settings() -> Settings:
         ai_max_turns=_int("SAVOIR_SEO_AI_MAX_TURNS", 40, 5, 200),
         allowed_local_targets=_list("SAVOIR_SEO_ALLOW_LOCAL_TARGETS"),
         python_exe=os.environ.get("SAVOIR_SEO_ENGINE_PYTHON", "").strip() or sys.executable,
+        allowed_local_repos=_list("SAVOIR_SEO_ALLOW_LOCAL_REPOS"),
+        push_timeout_s=_int("SAVOIR_SEO_PUSH_TIMEOUT", 300, 30, 1800),
+        workspace_retention_h=_int("SAVOIR_SEO_WORKSPACE_RETENTION_HOURS", 72, 1, 24 * 90),
+        sandbox_url=os.environ.get("SAVOIR_SEO_SANDBOX_URL", "").strip().rstrip("/"),
+        sandbox_token_file=os.environ.get("SAVOIR_SEO_SANDBOX_TOKEN_FILE", "/control/token").strip(),
+        sandbox_root=os.environ.get("SAVOIR_SEO_SANDBOX_ROOT", "").strip(),
     )
 
 

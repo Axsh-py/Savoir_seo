@@ -3,7 +3,8 @@
 {% block content %}
 <h1>Websites</h1>
 <p class="sub">Each website is a separate project with its own audits, reports, credentials, members and fix jobs.</p>
-{% if not ai.available %}<div class="alert">AI fixes are unavailable on this server: {{ ai.reason }} Audits and reports still work.</div>{% endif %}
+{% if not ai.available %}<div class="alert">AI fixes are unavailable on this server: {{ ai.reason }} Audits and reports still work.</div>
+{% elif not user.is_admin and not ai.check.current %}<div class="alert">AI fixes are disabled for team users until an administrator's sandbox isolation check passes. Audits and reports work.</div>{% endif %}
 <div class="grid">
 {% for row in projects %}
   <div class="card">
@@ -18,9 +19,10 @@
     {% if row.active %}<p class="small"><span class="pill st-running">{{ row.active }} job(s) active</span></p>{% endif %}
   </div>
 {% else %}
-  <div class="card"><p class="flush">No websites yet. Add the first one below.</p></div>
+  <div class="card"><p class="flush">{% if user.is_admin %}No websites yet. Add the first one below.{% else %}No websites yet. An administrator adds websites and gives you access.{% endif %}</p></div>
 {% endfor %}
 </div>
+{% if user.is_admin %}
 <h2>Add website</h2>
 <div class="card">
   {% if error %}<div class="alert bad">{{ error }}</div>{% endif %}
@@ -34,4 +36,5 @@
     <p class="small muted">Public URLs work on any stack (Next.js, React Router, WordPress, Shopify, static). Local or private addresses must also be allowed by an administrator.</p>
   </form>
 </div>
+{% endif %}
 {% endblock %}

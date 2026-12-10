@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Archived websites{% endblock %}
+{% block content %}
+<h1>Archived websites</h1>
+<p class="sub">Archived websites are hidden and run no jobs. Their audits, reports and fix history are kept.</p>
+<table><tr><th>Website</th><th>URL</th><th>Archived</th><th>By</th><th></th></tr>
+{% for p in projects %}<tr><td>{{ p.name }}</td><td class="url">{{ p.base_url }}</td><td class="small nowrap">{{ p.archived_at|ts }}</td>
+  <td class="small">{{ p.archived_by_email or "—" }}</td>
+  <td><form method="post" action="/admin/projects/{{ p.id }}/restore"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary" type="submit">Restore</button></form></td></tr>
+{% else %}<tr><td colspan="5" class="muted">No archived websites.</td></tr>{% endfor %}
+</table>
+{% endblock %}

@@ -84,3 +84,4 @@ details summary { cursor: pointer; color: var(--gold-ink); }
 .steps span { padding: 3px 9px; border: 1px solid var(--line); background: var(--paper); border-radius: 12px; color: var(--muted); }
 .steps span.on { border-color: var(--gold); color: var(--ink); background: #fbf3dc; }
 .flush { margin-top: 0; }
+form.inline-form{display:inline;margin:0}details summary{cursor:pointer}

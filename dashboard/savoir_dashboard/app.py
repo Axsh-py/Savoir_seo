@@ -8,8 +8,14 @@ Security model
   SAVOIR_SEO_COOKIE_SECURE=1); only its hash is stored.
 - CSRF: every POST carries the session's CSRF token.
 - Authorization: every project route resolves the project through
-  models.project_for(), which checks the user's role server-side.
+  models.project_for(), which checks the user's role server-side. Adding
+  websites and changing a website's repository/build settings is for
+  administrators only (enforced again in models and in the worker).
 - Secrets: provider and repository credentials are write-only in the UI.
+- Login throttling is stored in the database (per email and per client IP), so it
+  survives restarts and applies across web processes.
+- Push, merge and deploy: pushing a fix branch is a queued job an owner
+  authorises by typing the branch name. Savoir SEO never merges or deploys.
 """
 
 from __future__ import annotations
@@ -25,11 +31,18 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import PRODUCT, __version__, db, jobs, models
+from . import PRODUCT, __version__, db, jobs, maintenance, models, presets
 from .config import PACKAGE_DIR, settings
 from .engine import ai_runtime
 from .engine.catalog import AUTO, PROPOSAL, REVIEW
-from .security import new_token, token_hash, verify_password
+from .policy import fix_block_reason
+from .security import (
+    MIN_PASSWORD_LEN,
+    new_token,
+    token_hash,
+    verify_password,
+    verify_password_or_dummy,
+)
 
 SESSION_COOKIE = "savoir_seo_session"
 @asynccontextmanager
@@ -45,7 +58,7 @@ templates.env.globals.update(PRODUCT=PRODUCT, VERSION=__version__, AUTO=AUTO, RE
 templates.env.filters["ts"] = lambda v: time.strftime("%Y-%m-%d %H:%M", time.localtime(v)) if v else "—"
 templates.env.filters["pct"] = lambda v: f"{round((v or 0) * 100)}%"
 templates.env.filters["tojson_pretty"] = lambda v: json.dumps(v, indent=2, ensure_ascii=False, default=str)
-_login_failures: dict[str, list[float]] = {}
+templates.env.globals.update(BUILD_PRESETS=presets.BUILD_PRESETS, MIN_PASSWORD_LEN=MIN_PASSWORD_LEN)
 
 
 @app.middleware("http")
@@ -129,6 +142,15 @@ def project_or_error(ctx: Ctx, project_id: int, need: str = "viewer"):
         raise HTTPException(status_code=403, detail=str(exc)) from None
 
 
+def require_admin(ctx: Ctx) -> None:
+    if not ctx.user["is_admin"]:
+        raise HTTPException(403, "Administrators only.")
+
+
+def _client_ip(request: Request) -> str:
+    return request.client.host if request.client else ""
+
+
 @app.exception_handler(HTTPException)
 async def http_error(request: Request, exc: HTTPException):
     if exc.status_code == 303:
@@ -151,16 +173,17 @@ def login_page(request: Request):
 
 @app.post("/login")
 async def login(request: Request, email: str = Form(...), password: str = Form(...)):
-    key = f"{email.lower()}|{request.client.host if request.client else ''}"
-    recent = [t for t in _login_failures.get(key, []) if t > time.time() - 900]
-    if len(recent) >= 8:
-        return render(request, None, "login.html", status_code=429, error="Too many failed attempts. Try again in 15 minutes.")
+    ip = _client_ip(request)
     conn = db.connect()
     try:
+        if models.login_blocked(conn, email, ip):
+            return render(request, None, "login.html", status_code=429, error="Too many failed attempts. Try again in 15 minutes.")
         user = models.user_by_email(conn, email)
-        if not user or not verify_password(password, user["password_hash"]):
-            _login_failures[key] = recent + [time.time()]
+        if not verify_password_or_dummy(password, user["password_hash"] if user else None) or not user:
+            models.record_login_failure(conn, email, ip)
             return render(request, None, "login.html", status_code=401, error="Email or password is incorrect.")
+        models.clear_login_failures(conn, email)
+        maintenance.purge_sessions(conn)
         token = new_token()
         conn.execute("INSERT INTO sessions(token_hash, user_id, csrf, created_at, expires_at) VALUES (?,?,?,?,?)",
                      (token_hash(token), user["id"], new_token(), db.now(), db.now() + settings().session_hours * 3600))
@@ -221,7 +244,7 @@ def home(request: Request):
             last = ctx.conn.execute("SELECT * FROM runs WHERE project_id=? AND status='succeeded' ORDER BY started_at DESC LIMIT 1", (p["id"],)).fetchone()
             active = ctx.conn.execute("SELECT COUNT(*) AS n FROM jobs WHERE project_id=? AND status IN ('queued','running')", (p["id"],)).fetchone()["n"]
             projects.append({"p": p, "last": last, "summary": db.loads(last["summary_json"], {}) if last else {}, "active": active})
-        return render(request, ctx, "home.html", projects=projects, ai=ai_runtime.status(), error=None)
+        return render(request, ctx, "home.html", projects=projects, ai=ai_runtime.status(ctx.conn), error=None)
     finally:
         ctx.conn.close()
 
@@ -229,16 +252,17 @@ def home(request: Request):
 @app.post("/projects")
 async def create_project(request: Request):
     ctx = ctx_for(request)
-    form = await form_with_csrf(request, ctx)
     try:
-        pid = models.create_project(ctx.conn, ctx.user, str(form.get("name", "")), str(form.get("base_url", "")))
-    except ValueError as exc:
-        projects = [{"p": p, "last": None, "summary": {}, "active": 0} for p in models.projects_for(ctx.conn, ctx.user)]
-        resp = render(request, ctx, "home.html", status_code=400, projects=projects, ai=ai_runtime.status(), error=str(exc))
+        form = await form_with_csrf(request, ctx)
+        require_admin(ctx)
+        try:
+            pid = models.create_project(ctx.conn, ctx.user, str(form.get("name", "")), str(form.get("base_url", "")))
+        except ValueError as exc:
+            projects = [{"p": p, "last": None, "summary": {}, "active": 0} for p in models.projects_for(ctx.conn, ctx.user)]
+            return render(request, ctx, "home.html", status_code=400, projects=projects, ai=ai_runtime.status(ctx.conn), error=str(exc))
+        return RedirectResponse(f"/projects/{pid}", status_code=303)
+    finally:
         ctx.conn.close()
-        return resp
-    ctx.conn.close()
-    return RedirectResponse(f"/projects/{pid}", status_code=303)
 
 
 @app.get("/projects/{project_id}", response_class=HTMLResponse)
@@ -252,7 +276,7 @@ def project_page(request: Request, project_id: int):
         integ = models.integrations(ctx.conn, project_id)
         conn_info = models.connection(ctx.conn, project_id)
         return render(request, ctx, "project.html", project=project, role=role, runs=runs, jobs=job_rows,
-                      integrations=integ, connection=conn_info, ai=ai_runtime.status(),
+                      integrations=integ, connection=conn_info, ai=ai_runtime.status(ctx.conn),
                       max_pages=settings().max_pages_ceiling)
     finally:
         ctx.conn.close()
@@ -295,6 +319,9 @@ def job_page(request: Request, project_id: int, job_id: int):
             raise HTTPException(404, "Job not found.")
         if job["kind"] == "fix":
             return RedirectResponse(f"/projects/{project_id}/fixes/{job_id}", status_code=303)
+        if job["kind"] == "push":
+            fix_id = (db.loads(job["params_json"], {}) or {}).get("fix_job_id")
+            return RedirectResponse(f"/projects/{project_id}/fixes/{fix_id}", status_code=303)
         run = ctx.conn.execute("SELECT * FROM runs WHERE job_id=?", (job_id,)).fetchone()
         return render(request, ctx, "job.html", project=project, job=job, run=run, events=jobs.events(ctx.conn, job_id))
     finally:
@@ -370,7 +397,8 @@ def run_page(request: Request, project_id: int, run_id: int, severity: str = "",
                       limits=db.loads(run["limits_json"], {}), findings=shown, all_count=len(findings), categories=cats,
                       filters={"severity": severity, "category": category, "policy": policy}, latest_fix=latest_fix,
                       other_runs=other_runs, checked_urls=result.get("checked_urls", []), metrics=result.get("metrics", {}),
-                      connection=conn_info, robots=result.get("robots", {}))
+                      connection=conn_info, robots=result.get("robots", {}),
+                      fix_block=fix_block_reason(ctx.conn, ctx.user, project_id))
     finally:
         ctx.conn.close()
 
@@ -393,7 +421,8 @@ def finding_page(request: Request, project_id: int, run_id: int, finding_id: int
         excerpts = {u: result.get("page_excerpts", {}).get(u) for u in finding["urls"][:3] if result.get("page_excerpts", {}).get(u)}
         observations = {u: result.get("observations", {}).get(u) for u in finding["urls"][:10] if result.get("observations", {}).get(u)}
         return render(request, ctx, "finding.html", project=project, role=role, run=run, finding=finding, history=history,
-                      excerpts=excerpts, observations=observations, connection=models.connection(ctx.conn, project_id))
+                      excerpts=excerpts, observations=observations, connection=models.connection(ctx.conn, project_id),
+                      fix_block=fix_block_reason(ctx.conn, ctx.user, project_id))
     finally:
         ctx.conn.close()
 
@@ -464,6 +493,9 @@ async def start_fix(request: Request, project_id: int):
     try:
         form = await form_with_csrf(request, ctx)
         project_or_error(ctx, project_id, "editor")
+        reason = fix_block_reason(ctx.conn, ctx.user, project_id)
+        if reason:
+            raise HTTPException(403, reason)
         raw_ids = form["_raw"].getlist("finding_id")
         if not raw_ids:
             raise HTTPException(400, "Select at least one finding to fix.")
@@ -493,19 +525,17 @@ def fix_page(request: Request, project_id: int, job_id: int):
         if job is None or job["kind"] != "fix":
             raise HTTPException(404, "Fix job not found.")
         items = models.fix_items(ctx.conn, project_id, job_id=job_id)
-        pushed = ctx.conn.execute("SELECT * FROM audit_log WHERE project_id=? AND action='fix.push' AND detail LIKE ?",
-                                  (project_id, f"job {job_id}%")).fetchone()
+        push = jobs.latest_push(ctx.conn, project_id, job_id)
         return render(request, ctx, "fix.html", project=project, role=role, job=job, items=items,
-                      events=jobs.events(ctx.conn, job_id), connection=models.connection(ctx.conn, project_id), pushed=pushed)
+                      events=jobs.events(ctx.conn, job_id), connection=models.connection(ctx.conn, project_id), push=push,
+                      push_events=jobs.events(ctx.conn, push["id"], 20) if push else [])
     finally:
         ctx.conn.close()
 
 
 @app.post("/projects/{project_id}/fixes/{job_id}/push")
 async def push_fix(request: Request, project_id: int, job_id: int):
-    """Explicitly authorised: push the fix branch to the connected repository. Never merges or deploys."""
-    from .engine import fix as fix_engine
-
+    """Explicitly authorised: queue a push job for the fix branch. Never merges or deploys."""
     ctx = ctx_for(request)
     try:
         form = await form_with_csrf(request, ctx)
@@ -518,12 +548,11 @@ async def push_fix(request: Request, project_id: int, job_id: int):
         good = [i for i in models.fix_items(ctx.conn, project_id, job_id=job_id) if i["state"] in ("verified", "needs_review") and i["commit_sha"]]
         if not good:
             raise HTTPException(409, "This fix job has no committed changes to push.")
-        secrets = models.connection(ctx.conn, project_id, with_secrets=True).get("secrets", {})
         try:
-            branch = fix_engine.push_branch(settings().workspaces_dir / f"project-{project_id}", job_id, secrets.get("git_token", ""))
-        except fix_engine.FixError as exc:
-            raise HTTPException(502, str(exc)) from None
-        db.log_action(ctx.conn, ctx.user["id"], project_id, "fix.push", f"job {job_id} branch {branch}")
+            push_id = jobs.enqueue(ctx.conn, project_id, "push", {"fix_job_id": job_id}, ctx.user["id"])
+        except jobs.JobConflict as exc:
+            raise HTTPException(409, str(exc)) from None
+        db.log_action(ctx.conn, ctx.user["id"], project_id, "fix.push.authorize", f"job {job_id} push job {push_id}")
         return RedirectResponse(f"/projects/{project_id}/fixes/{job_id}", status_code=303)
     finally:
         ctx.conn.close()
@@ -540,9 +569,12 @@ def settings_page(request: Request, project_id: int, saved: str = ""):
     try:
         project = project_or_error(ctx, project_id, "owner")
         users = ctx.conn.execute("SELECT id, email, name FROM users WHERE disabled=0 ORDER BY email").fetchall() if ctx.user["is_admin"] else []
-        return render(request, ctx, "settings.html", project=project, connection=models.connection(ctx.conn, project_id),
+        connection = models.connection(ctx.conn, project_id)
+        return render(request, ctx, "settings.html", project=project, connection=connection,
+                      legacy=presets.legacy_commands(connection),
                       integrations=models.integrations(ctx.conn, project_id), members=models.members(ctx.conn, project_id),
-                      users=users, saved=saved, allowed_local=settings().allowed_local_targets)
+                      users=users, saved=saved, allowed_local=settings().allowed_local_targets,
+                      allowed_repos=settings().allowed_local_repos)
     finally:
         ctx.conn.close()
 
@@ -553,11 +585,14 @@ async def save_connection(request: Request, project_id: int):
     try:
         form = await form_with_csrf(request, ctx)
         project_or_error(ctx, project_id, "owner")
+        require_admin(ctx)
         kind = str(form.get("kind", "none"))
-        if kind not in ("none", "git", "wordpress", "shopify"):
-            raise HTTPException(400, "Unknown connection type.")
-        config = {k: str(form.get(k, "")).strip()[:500] for k in ("repo", "base_branch", "install_command", "build_command", "output_dir", "cms_url")}
-        models.save_connection(ctx.conn, ctx.user, project_id, kind, config, {"git_token": str(form.get("git_token", "")).strip()})
+        try:
+            config = presets.clean_connection_form(kind, form, settings().allowed_local_repos)
+        except presets.ConnectionSettingError as exc:
+            raise HTTPException(400, str(exc)) from None
+        token = "__clear__" if form.get("clear_token") == "on" else str(form.get("git_token", "")).strip()
+        models.save_connection(ctx.conn, ctx.user, project_id, kind, config, {"git_token": token})
         return RedirectResponse(f"/projects/{project_id}/settings?saved=connection", status_code=303)
     finally:
         ctx.conn.close()
@@ -617,34 +652,144 @@ async def save_member(request: Request, project_id: int):
         if not models.user_by_id(ctx.conn, user_id):
             raise HTTPException(400, "Unknown user.")
         role = str(form.get("role", ""))
-        models.set_member(ctx.conn, project_id, user_id, None if role == "remove" else role)
+        try:
+            models.set_member(ctx.conn, project_id, user_id, None if role == "remove" else role)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from None
         db.log_action(ctx.conn, ctx.user["id"], project_id, "member.update", f"user {user_id} {role}")
         return RedirectResponse(f"/projects/{project_id}/settings?saved=members", status_code=303)
     finally:
         ctx.conn.close()
 
 
+@app.post("/projects/{project_id}/archive")
+async def archive_project(request: Request, project_id: int):
+    ctx = ctx_for(request)
+    try:
+        form = await form_with_csrf(request, ctx)
+        project = project_or_error(ctx, project_id, "owner")
+        if str(form.get("confirm", "")).strip() != project["name"]:
+            raise HTTPException(400, "Type the website name exactly to confirm archiving.")
+        try:
+            models.archive_project(ctx.conn, ctx.user, project_id)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
+        return RedirectResponse("/", status_code=303)
+    finally:
+        ctx.conn.close()
+
+
+@app.get("/admin/projects", response_class=HTMLResponse)
+def archived_page(request: Request):
+    ctx = ctx_for(request)
+    try:
+        require_admin(ctx)
+        return render(request, ctx, "archived.html", projects=models.archived_projects(ctx.conn))
+    finally:
+        ctx.conn.close()
+
+
+@app.post("/admin/projects/{project_id}/restore")
+async def restore_project(request: Request, project_id: int):
+    ctx = ctx_for(request)
+    try:
+        await form_with_csrf(request, ctx)
+        require_admin(ctx)
+        models.restore_project(ctx.conn, ctx.user, project_id)
+        return RedirectResponse(f"/projects/{project_id}", status_code=303)
+    finally:
+        ctx.conn.close()
+
+
+def _users_page(request: Request, ctx: Ctx, *, saved: str = "", error: Optional[str] = None, status_code: int = 200):
+    users = ctx.conn.execute("SELECT id, email, name, is_admin, disabled, created_at, password_changed_at FROM users "
+                             "ORDER BY email").fetchall()
+    return render(request, ctx, "users.html", status_code=status_code, users=users, saved=saved, error=error,
+                  check=ai_runtime.isolation_check(ctx.conn), ai=ai_runtime.status(ctx.conn))
+
+
 @app.get("/admin/users", response_class=HTMLResponse)
 def users_page(request: Request, saved: str = ""):
     ctx = ctx_for(request)
     try:
-        if not ctx.user["is_admin"]:
-            raise HTTPException(403, "Administrators only.")
-        users = ctx.conn.execute("SELECT id, email, name, is_admin, disabled, created_at FROM users ORDER BY email").fetchall()
-        return render(request, ctx, "users.html", users=users, saved=saved, error=None)
+        require_admin(ctx)
+        return _users_page(request, ctx, saved=saved)
+    finally:
+        ctx.conn.close()
+
+
+@app.post("/admin/users/{user_id}/status")
+async def set_user_status(request: Request, user_id: int):
+    ctx = ctx_for(request)
+    try:
+        form = await form_with_csrf(request, ctx)
+        require_admin(ctx)
+        disable = form.get("action") == "disable"
+        try:
+            models.set_disabled(ctx.conn, ctx.user, user_id, disable)
+        except models.NotFound:
+            raise HTTPException(404, "User not found.") from None
+        except ValueError as exc:
+            return _users_page(request, ctx, error=str(exc), status_code=409)
+        db.log_action(ctx.conn, ctx.user["id"], None, "user.disable" if disable else "user.enable", f"user {user_id}")
+        return RedirectResponse(f"/admin/users?saved={'disabled' if disable else 'enabled'}", status_code=303)
+    finally:
+        ctx.conn.close()
+
+
+@app.post("/admin/users/{user_id}/password")
+async def reset_user_password(request: Request, user_id: int):
+    ctx = ctx_for(request)
+    try:
+        form = await form_with_csrf(request, ctx)
+        require_admin(ctx)
+        if models.any_user_by_id(ctx.conn, user_id) is None:
+            raise HTTPException(404, "User not found.")
+        try:
+            n = models.set_password(ctx.conn, user_id, str(form.get("password", "")))
+        except ValueError as exc:
+            return _users_page(request, ctx, error=str(exc), status_code=400)
+        db.log_action(ctx.conn, ctx.user["id"], None, "user.password_reset", f"user {user_id}; {n} session(s) revoked")
+        return RedirectResponse("/admin/users?saved=password", status_code=303)
+    finally:
+        ctx.conn.close()
+
+
+@app.get("/account", response_class=HTMLResponse)
+def account_page(request: Request, saved: str = ""):
+    ctx = ctx_for(request)
+    try:
+        return render(request, ctx, "account.html", saved=saved, error=None)
+    finally:
+        ctx.conn.close()
+
+
+@app.post("/account/password")
+async def change_own_password(request: Request):
+    ctx = ctx_for(request)
+    try:
+        form = await form_with_csrf(request, ctx)
+        if not verify_password(str(form.get("current_password", "")), ctx.user["password_hash"]):
+            return render(request, ctx, "account.html", status_code=400, saved="", error="Your current password is incorrect.")
+        if str(form.get("new_password", "")) != str(form.get("repeat_password", "")):
+            return render(request, ctx, "account.html", status_code=400, saved="", error="The new passwords differ.")
+        try:
+            n = models.set_password(ctx.conn, ctx.user["id"], str(form.get("new_password", "")),
+                                    keep_token_hash=ctx.session["token_hash"])
+        except ValueError as exc:
+            return render(request, ctx, "account.html", status_code=400, saved="", error=str(exc))
+        db.log_action(ctx.conn, ctx.user["id"], None, "user.password_change", f"{n} other session(s) revoked")
+        return RedirectResponse("/account?saved=1", status_code=303)
     finally:
         ctx.conn.close()
 
 
 @app.post("/admin/users")
 async def create_user(request: Request):
-    from .security import MIN_PASSWORD_LEN
-
     ctx = ctx_for(request)
     try:
         form = await form_with_csrf(request, ctx)
-        if not ctx.user["is_admin"]:
-            raise HTTPException(403, "Administrators only.")
+        require_admin(ctx)
         password = str(form.get("password", ""))
         if len(password) < MIN_PASSWORD_LEN:
             raise HTTPException(400, f"Passwords need at least {MIN_PASSWORD_LEN} characters.")

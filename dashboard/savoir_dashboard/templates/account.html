@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Account{% endblock %}
+{% block content %}
+<h1>Account</h1>
+<p class="sub">{{ user.name }} · {{ user.email }}{% if user.is_admin %} · administrator{% endif %}</p>
+{% if saved %}<div class="alert ok">Password changed. Your other sessions were signed out.</div>{% endif %}
+{% if error %}<div class="alert bad">{{ error }}</div>{% endif %}
+<h2>Change password</h2>
+<div class="card">
+<form method="post" action="/account/password">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label for="cp">Current password</label><input id="cp" type="password" name="current_password" autocomplete="current-password" required>
+  <div class="row">
+    <div><label for="np">New password ({{ MIN_PASSWORD_LEN }}+ characters)</label><input id="np" type="password" name="new_password" minlength="{{ MIN_PASSWORD_LEN }}" autocomplete="new-password" required></div>
+    <div><label for="rp">Repeat new password</label><input id="rp" type="password" name="repeat_password" minlength="{{ MIN_PASSWORD_LEN }}" autocomplete="new-password" required></div>
+  </div>
+  <p><button type="submit">Change password</button></p>
+</form>
+</div>
+{% endblock %}
