@@ -123,10 +123,17 @@ sent as each agent's system prompt. Code: `dashboard/savoir_dashboard/engine/age
 1. The Python audit runs as before (crawl, checks, rendering). With agents on, it also
    collects an evidence bundle: per page, the head metadata, headings, JSON-LD, links, image
    alt coverage and a bounded text excerpt of the raw HTML, plus the page after JavaScript
-   (Chromium renders up to `SAVOIR_SEO_AGENT_RENDER_PAGES` pages for the agents; a page it
-   did not render is marked `not_rendered`, so agents never call it empty); for the site, robots.txt, sitemap URLs, `/llms.txt`, `/llms-full.txt` and the
-   homepage fetched with AI crawler user agents (OAI-SearchBot, GPTBot, ChatGPT-User,
-   ClaudeBot, Claude-SearchBot, PerplexityBot, Googlebot, Bingbot).
+   (Chromium renders up to `SAVOIR_SEO_RENDER_PAGES` pages; a page it did not render is
+   marked `not_rendered`, so agents never call it empty); for the site, robots.txt, sitemap
+   URLs, `/llms.txt`, `/llms-full.txt` and the homepage fetched with AI crawler user agents
+   (OAI-SearchBot, GPTBot, ChatGPT-User, ClaudeBot, Claude-SearchBot, PerplexityBot,
+   Googlebot, Bingbot). Per page it also carries **measured** values: raw and rendered word
+   counts, whether the content depends on JavaScript (upstream `render_page.py` `js_gap`),
+   inbound links from crawled pages, outgoing internal links and click depth. Site-wide it
+   carries the output of the upstream tools the specialists run: `agentic_check.py`,
+   `content_quality.py`, `metadata_template.py`, `agent_ux_check.py` (HTML only, no
+   accessibility tree) and `preload_check.py`. A tool that fails is listed as failed and the
+   agents are told it did not run.
 2. The worker picks the specialists as the orchestrator does:
 
    | Agent | When |
@@ -147,9 +154,21 @@ sent as each agent's system prompt. Code: `dashboard/savoir_dashboard/engine/age
    go to the agent's "not assessed" list and strengths to its summary, not to the findings.
    Quoted excerpts are checked against the bundle: `verified` when a quote is in the page
    text, `verified in audit data` when it is in the audit's data (status codes, metadata),
-   `unverified` when not. Each finding names an issue type: the same issue from several
-   agents is stored once, listing every agent, with the severity most of them chose, and an
-   issue a Python check already reported is linked to that check. The severity cards count
+   `unverified` when not. **A found quote proves the evidence exists, not that the
+   conclusion is right**, so each finding also has a separate **conclusion** status:
+   `confirmed by a Python check` (the same issue is a Python finding), `checked against
+   measurements` / `partly checked` (claims the measured data can test: empty or thin pages
+   against the rendered word count, JavaScript dependency against `js_gap`, missing internal
+   links against the crawl link graph), or `not checked` (the agent's judgement). Where the
+   measurements contradict a claim, the contradicted URLs are removed; a claim contradicted
+   for every URL is dropped and listed on the run page under "Claims removed because
+   measured data contradicts them". Each finding names an issue type: the same issue from several
+   agents is stored once, listing every agent, with the severity most of them chose; an
+   issue a Python check already reported (same issue type, and the check fired on one of
+   the finding's pages, or is site-level: robots.txt, sitemap, TLS) is linked to that check
+   and takes the Python check's severity, so one issue never has two severities. Raw-HTML
+   thin-content and missing-H1 results on pages whose rendered version has the content are
+   reported once, as `js-only-content`. The severity cards count
    Python findings plus AI issues no Python check covers. AI findings are stored with
    `source='ai'` and the agent name, always as **proposals**: AI Fix refuses them (web app
    and worker). They do not change the health score, which stays the Python score. Run
@@ -176,7 +195,7 @@ the analysis label in the limitations, and the GEO agent's AI readiness summary.
 | `SAVOIR_SEO_AGENT_MAX_OUTPUT_TOKENS` | 8000 | Per request (reasoning tokens count) |
 | `SAVOIR_SEO_AGENT_MAX_INPUT_CHARS` | 120000 | Prompt size per agent; the bundle is shrunk to fit |
 | `SAVOIR_SEO_AGENT_AUDIT_TOKEN_LIMIT` | 600000 | All agents of one audit. An agent that would pass it is skipped, not run |
-| `SAVOIR_SEO_AGENT_RENDER_PAGES` | 30 | Pages rendered in Chromium for the agents' evidence (the Python checks render 3). Each takes a few seconds and stays inside the audit time budget |
+| `SAVOIR_SEO_RENDER_PAGES` | 30 | Pages rendered in Chromium per audit (with or without agents): the Python checks and the agents both use the rendered pages. The first 3 always render; the rest while the audit time budget allows. `SAVOIR_SEO_AGENT_RENDER_PAGES` is still read as a fallback |
 | `SAVOIR_SEO_AGENT_DAILY_TOKEN_LIMIT` | 3000000 | Whole server per UTC day (0 = none). Usage is counted in the database (`meta`, `agent_tokens:<date>`) |
 
 The web app never has the key: the worker publishes whether agents are configured, the
@@ -189,7 +208,29 @@ docker compose up -d worker
 docker compose logs worker | grep "AI agents"   # "AI agents on (gpt-5-mini)" or "off (no OpenAI API key)"
 ```
 
-Token use per agent and per run is on the run page. To check a key end to end, run a
+Token use per agent and per run is on the run page. The daily ledger counts usage per API
+host too (`agent_tokens:<date>@<host>`), so a test endpoint never mixes with real OpenAI
+usage. To reconcile the ledger with the runs:
+
+```bash
+docker compose exec worker python -m savoir_dashboard usage
+```
+
+It prints each day's total, the split per API host, usage recorded before per-host
+accounting ("unattributed"), and each run's tokens, models and API host.
+
+**Not covered (compared with the upstream `/seo audit`, commit b209a09).** No web search
+or SERP data (seo-cluster, the SERP part of seo-sxo, the GEO grounding check); no
+screenshots or visual analysis (seo-visual); no Lighthouse Agentic Browsing score (needs
+PageSpeed); no backlinks, Search Console, GA4, maps, PostHog or Matomo data without their
+credentials; no keyword discovery, fix kit files or ACTION-PLAN file; crawl capped at the
+audit's page limit; agent-UX score from HTML only (no accessibility tree). AI assistant
+visibility (mentions or citations) is never measured. The run page lists each skipped agent
+with its reason.
+
+**Added beyond upstream.** A click-to-call check (`tel-link-mismatch`): a `tel:` link that
+dials a different number from the one shown on the page (same last 7 digits, different
+country code or digit). To check a key end to end, run a
 single-page audit with the agents on and open the run: every planned agent should show
 `completed`, and the banner should say **AI agent audit**.
 

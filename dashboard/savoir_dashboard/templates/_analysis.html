@@ -3,5 +3,5 @@
 <div class="alert {{ 'ok' if st == 'complete' else ('bad' if st in ('failed', 'cancelled') else '') }}" data-analysis="{{ st }}">
   <b>{% if analysis.mode == "ai_agents" and st == "complete" %}AI agent audit{% elif st == "running" %}AI agent audit in progress{% elif analysis.mode == "ai_agents" %}Incomplete AI agent audit{% else %}Python checks only{% endif %}.</b>
   {{ analysis.label }}
-  {% if analysis.model and analysis.mode == "ai_agents" %}<span class="small muted">Model {{ analysis.model }} · {{ "{:,}".format((analysis.input_tokens or 0) + (analysis.output_tokens or 0)) }} tokens.</span>{% endif %}
+  {% if analysis.model and analysis.mode == "ai_agents" %}<span class="small muted">Model {{ analysis.model }} · {{ "{:,}".format(analysis.input_tokens or 0) }} input + {{ "{:,}".format(analysis.output_tokens or 0) }} output tokens{% if analysis.api_host %} via {{ analysis.api_host }}{% endif %}.{% if analysis.conclusions %} Conclusions: {{ analysis.conclusions.confirmed_by_python }} also found by a Python check, {{ analysis.conclusions.checked + analysis.conclusions.partly_checked }} checked against measurements, {{ analysis.conclusions.not_checked }} agent judgment only{% if analysis.ai_claims_contradicted %}; {{ analysis.ai_claims_contradicted }} claim(s) removed as contradicted by measurements{% endif %}.{% endif %}</span>{% endif %}
 </div>

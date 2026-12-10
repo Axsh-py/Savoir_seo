@@ -42,6 +42,14 @@ RENDERING_GUIDE = (
     "Snapshots are taken at load without scrolling: a number that reads 0 (for example '+ 0 Offices') may be a "
     "broken counter or one that counts up later, so it needs a person to confirm it."
 )
+LINKS_GUIDE = (
+    "pages[].measured.inlinks_from_crawled_pages counts crawled pages that link TO the page; measured.outlinks and "
+    "links.outgoing_internal_links count links FROM it. Both come from the raw HTML of the crawled pages, so links "
+    "that JavaScript adds are not in them: compare rendered.links. A page is an orphan only if it is listed in "
+    "site.links.orphan_urls (reported only when the crawl completed: orphans_verified). measured.js_dependent is "
+    "upstream render_page's js_gap verdict (30% of words with at least 25, or 30% of links with at least 3, exist "
+    "only after JavaScript); null means the page was not rendered."
+)
 
 # User agents of AI crawlers whose access the GEO agent assesses (homepage only).
 AI_CRAWLER_UAS: dict[str, str] = {
@@ -111,7 +119,7 @@ def page_facts(html: str, url: str, origin: str) -> dict[str, Any]:
         "headings": headings,
         "jsonld": jsonld[:4],
         "images": {"count": len(imgs), "missing_alt": sum(1 for i in imgs if not (i.get("alt") or "").strip())},
-        "links": {"internal_count": len(internal), "external": sorted(external)[:25],
+        "links": {"outgoing_internal_links": len(internal), "external": sorted(external)[:25],
                   "tel": sorted({str(a["href"]) for a in soup.find_all("a", href=True) if str(a["href"]).startswith("tel:")})[:5],
                   "mailto": sorted({str(a["href"]) for a in soup.find_all("a", href=True) if str(a["href"]).startswith("mailto:")})[:5]},
         "time_tags": [str(t.get("datetime") or t.get_text(strip=True))[:40] for t in soup.find_all("time")][:10],
@@ -122,13 +130,128 @@ def page_facts(html: str, url: str, origin: str) -> dict[str, Any]:
     return facts
 
 
+def _trim(value: Any, limit: int) -> Any:
+    text = json.dumps(value, ensure_ascii=False, default=str)
+    return value if len(text) <= limit else text[:limit] + "…"
+
+
+def run_tools(home_url: str, page_html: dict[str, str], rendered_html: dict[str, str],
+              home_headers: dict[str, Any]) -> dict[str, Any]:
+    """Upstream deterministic tools, as the specialists run them (scripts/*.py), bounded.
+
+    agentic_check.audit   robots AI groups, llms.txt, Markdown, ai-catalog, well-known, server-rendered, WebMCP
+    content_quality       filler / AI-pattern / density / repetition per page (advisory, not an AI detector)
+    metadata_template     templated title+description pairs (raw HTML and rendered)
+    agent_ux_check        agent-friendly markup score from HTML (no accessibility tree: partial)
+    preload_check         speculation rules, preload and bfcache signals of the homepage
+    Each tool's status is recorded; a failure is reported, never treated as a pass.
+    """
+    from . import ensure_scripts_on_path
+
+    ensure_scripts_on_path()
+    out: dict[str, Any] = {"tools": {}}
+
+    def attempt(name: str, fn: Any) -> None:
+        try:
+            out[name] = fn()
+            out["tools"][name] = "ok"
+        except Exception as exc:  # recorded and shown; the agents are told it did not run
+            out["tools"][name] = f"failed: {type(exc).__name__}: {str(exc)[:160]}"
+
+    def agentic() -> dict[str, Any]:
+        import agentic_check
+
+        rep = agentic_check.audit(home_url)
+        return {"summary": rep.get("summary"), "checked_at": rep.get("checked_at"),
+                "checks": [{"id": c.get("id"), "priority": c.get("priority"), "status": c.get("status"),
+                            "title": c.get("title"), "evidence": _trim(c.get("evidence"), 500)} for c in rep.get("checks", [])][:40]}
+
+    def quality() -> dict[str, Any]:
+        import content_quality
+
+        res = {}
+        for url, html in list(page_html.items())[:MAX_PAGES]:
+            text = _text(BeautifulSoup(rendered_html.get(url) or html, "lxml"))
+            if len(text.split()) < 30:
+                res[url] = {"skipped": "fewer than 30 words of text"}
+                continue
+            r = content_quality.analyse(text[:60000])
+            res[url] = {k: r.get(k) for k in ("overall_quality", "flags", "filler_score", "ai_pattern_score",
+                                              "information_density", "repetition_score", "tokens")}
+            res[url]["measured_on"] = "rendered" if url in rendered_html else "raw"
+        return res
+
+    def templated() -> dict[str, Any]:
+        import metadata_template
+
+        def pairs(src: dict[str, str]) -> list[dict[str, str]]:
+            rows = []
+            for url, html in list(src.items())[:MAX_PAGES]:
+                soup = BeautifulSoup(html, "lxml")
+                rows.append({"url": url, "title": soup.title.get_text(strip=True) if soup.title else "",
+                             "description": _meta(soup, "description") or ""})
+            return rows
+
+        res = {}
+        for label, src in (("raw", page_html), ("rendered", rendered_html)):
+            if not src:
+                continue
+            r = metadata_template.analyse_pairs(pairs(src))
+            res[label] = {"site_risk": r.get("site_risk"), "templated_count": r.get("templated_count"),
+                          "templated_ratio": r.get("templated_ratio"), "site_flags": r.get("site_flags"),
+                          "flagged": [p for p in r.get("pages", []) if p.get("templated") or p.get("flags")][:15]}
+        return res
+
+    def ux() -> dict[str, Any]:
+        import agent_ux_check
+
+        html = rendered_html.get(home_url) or page_html.get(home_url) or next(iter(page_html.values()), "")
+        found = agent_ux_check.analyze_html(html)
+        sc = agent_ux_check.score(found, agent_ux_check.analyze_accessibility_tree(None))
+        return {"html_findings": found, "score": sc.get("score"), "issues": sc.get("issues"),
+                "score_status": "partial: HTML only, no accessibility tree",
+                "measured_on": "rendered" if home_url in rendered_html else "raw"}
+
+    def preload() -> dict[str, Any]:
+        import preload_check
+
+        html = page_html.get(home_url) or next(iter(page_html.values()), "")
+        return preload_check.analyse(html, {str(k).lower(): v for k, v in (home_headers or {}).items()})
+
+    attempt("agentic_check", agentic)
+    attempt("content_quality", quality)
+    attempt("metadata_template", templated)
+    attempt("agent_ux_check", ux)
+    attempt("preload_check", preload)
+    return out
+
+
 def collect(fetcher: Any, origin: str, home_url: str, page_html: dict[str, str], rendered_html: dict[str, str],
             robots_res: dict[str, Any], sitemap_urls: list[str], checked_urls: list[dict[str, Any]],
-            decode: Any) -> dict[str, Any]:
-    """Build the bundle. ``fetcher`` is the audit's live fetcher; extra fetches go through it."""
+            decode: Any, extras: Optional[dict[str, Any]] = None, tools: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+    """Build the bundle. ``fetcher`` is the audit's live fetcher; extra fetches go through it.
+
+    ``extras`` carries measured data from the audit: ``link_graph`` (crawl inlinks, outlinks and
+    depth per URL, counted from raw HTML), ``crawl`` (completeness, verified orphans, least-linked
+    pages) and ``rendering`` (render_page js_gap per rendered URL). ``tools`` is ``run_tools``.
+    """
+    extras = extras or {}
+    graph = extras.get("link_graph") or {}
+    gaps = extras.get("rendering") or {}
+    quality = ((tools or {}).get("content_quality") or {})
     pages = []
     for url, html in list(page_html.items())[:MAX_PAGES]:
         facts = page_facts(html, url, origin)
+        g, gap = graph.get(url) or {}, gaps.get(url)
+        facts["measured"] = {
+            "raw_words": gap["raw_words"] if gap else facts["word_count"],
+            "rendered_words": gap["rendered_words"] if gap else None,
+            "js_dependent": gap["js_dependent"] if gap else None,
+            "js_gap_reasons": gap["reasons"] if gap else [],
+            "inlinks_from_crawled_pages": g.get("inlinks"), "outlinks": g.get("outlinks"), "click_depth": g.get("depth"),
+        }
+        if url in quality:
+            facts["content_quality"] = quality[url]
         if url in rendered_html:
             r = page_facts(rendered_html[url], url, origin)
             facts["rendered"] = {
@@ -136,7 +259,8 @@ def collect(fetcher: Any, origin: str, home_url: str, page_html: dict[str, str],
                 "title": r["title"], "meta_description": r["meta_description"], "canonical": r["canonical"],
                 "headings": r["headings"], "word_count": r["word_count"], "text_excerpt": r["text_excerpt"][:RENDERED_TEXT_CHARS],
                 "jsonld": r["jsonld"], "og": r["og"],
-                "links": {"tel": r["links"]["tel"], "mailto": r["links"]["mailto"]},
+                "links": {"tel": r["links"]["tel"], "mailto": r["links"]["mailto"],
+                          "outgoing_internal_links": r["links"]["outgoing_internal_links"]},
                 "images": r["images"],
             }
             if facts["text_excerpt"] and facts["text_excerpt"][:400] == r["text_excerpt"][:400]:
@@ -156,7 +280,12 @@ def collect(fetcher: Any, origin: str, home_url: str, page_html: dict[str, str],
         "rendering": {"rendered": sum(1 for p in pages if p["rendered"]["status"] == "rendered"),
                       "not_rendered": sum(1 for p in pages if p["rendered"]["status"] != "rendered"),
                       "how_to_read": RENDERING_GUIDE},
+        "links": {**(extras.get("crawl") or {}), "how_to_read": LINKS_GUIDE},
     }
+    for key in ("agentic_check", "metadata_template", "agent_ux_check", "preload_check"):
+        if key in (tools or {}):
+            site[key] = tools[key]
+    site["tools_run"] = (tools or {}).get("tools", {})
     for path in ("/llms.txt", "/llms-full.txt"):
         res = fetcher.fetch(origin + path, max_bytes=256 * 1024)
         body = decode(res.get("body") or b"", res.get("headers") or {}) if res.get("status") == 200 else ""

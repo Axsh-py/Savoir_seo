@@ -30,6 +30,7 @@ from typing import Any
 from . import db, jobs, maintenance, models, policy
 from .config import settings
 from .engine import agents as agent_runner
+from .engine.catalog import SEVERITY_ORDER
 from .security import redact
 
 _stop = threading.Event()
@@ -114,7 +115,7 @@ def execute_audit(conn: Any, job: Any, params: dict[str, Any]) -> None:
         "transport": True, "local_target": bool(local_env), "pagespeed_key": psi_key,
         "pagespeed_strategy": psi.get("config", {}).get("strategy", "mobile") or "mobile",
         "agent_evidence": want_agents,
-        "agent_render_pages": s.agent_render_pages if want_agents else 0,
+        "render_pages": s.render_pages,
     }
     cur = conn.execute(
         "INSERT INTO runs(project_id, job_id, mode, url, status, started_at) VALUES (?,?,?,?, 'running', ?)",
@@ -228,14 +229,49 @@ def daily_tokens_used(conn: Any = None) -> int:
             conn.close()
 
 
+def api_host() -> str:
+    """Host of the configured OpenAI-compatible endpoint: usage is accounted per host."""
+    from urllib.parse import urlsplit
+
+    return (urlsplit(settings().openai_base_url).hostname or "unknown").lower()
+
+
 def _daily_add(n: int) -> None:
+    """Add to today's total (which the daily limit reads) and to today's total for this API host,
+    so usage against a test or proxy endpoint is never mistaken for usage of the real API."""
     conn = db.connect()
     try:
-        conn.execute("INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET "
-                     "value = CAST(CAST(value AS INTEGER) + CAST(excluded.value AS INTEGER) AS TEXT)",
-                     (_daily_key(), str(int(n))))
+        for key in (_daily_key(), f"{_daily_key()}@{api_host()}"):
+            conn.execute("INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET "
+                         "value = CAST(CAST(value AS INTEGER) + CAST(excluded.value AS INTEGER) AS TEXT)",
+                         (key, str(int(n))))
     finally:
         conn.close()
+
+
+def usage_report(conn: Any) -> dict[str, Any]:
+    """Token use per UTC day and API host (ledger) and per run (agent_runs), with how they reconcile."""
+    days: dict[str, dict[str, Any]] = {}
+    for row in conn.execute("SELECT key, value FROM meta WHERE key LIKE 'agent_tokens:%'"):
+        day, _, host = row["key"].removeprefix("agent_tokens:").partition("@")
+        entry = days.setdefault(day, {"total": 0, "by_host": {}})
+        if host:
+            entry["by_host"][host] = int(float(row["value"]))
+        else:
+            entry["total"] = int(float(row["value"]))
+    for entry in days.values():
+        entry["unattributed"] = entry["total"] - sum(entry["by_host"].values())
+    runs = []
+    for row in conn.execute("SELECT run_id, MIN(started_at) AS t, SUM(COALESCE(input_tokens,0)) AS i, "
+                            "SUM(COALESCE(output_tokens,0)) AS o, GROUP_CONCAT(DISTINCT model) AS models "
+                            "FROM agent_runs WHERE started_at IS NOT NULL GROUP BY run_id ORDER BY run_id"):
+        summ = conn.execute("SELECT summary_json FROM runs WHERE id=?", (row["run_id"],)).fetchone()
+        analysis = (db.loads(summ["summary_json"], {}) or {}).get("analysis", {}) if summ else {}
+        runs.append({"run": row["run_id"], "day": time.strftime("%Y-%m-%d", time.gmtime(row["t"])),
+                     "input_tokens": row["i"], "output_tokens": row["o"], "models": row["models"],
+                     "api_host": analysis.get("api_host", "not recorded (before 1.2.0 usage accounting)")})
+    return {"days": days, "runs": runs,
+            "note": "'unattributed' is usage recorded before per-host accounting; compare it with the runs of that day."}
 
 
 def agent_limits() -> "agent_runner.Limits":
@@ -313,6 +349,7 @@ def run_audit_agents(conn: Any, project: Any, job: Any, run_id: int, result: dic
             on_update=on_update, session=session)
         cancelled = hb.cancelled or cancel.is_set()
     analysis = agent_runner.analysis_summary(len(queued), outcomes, model, cancelled)
+    analysis["api_host"] = api_host()
     _store_agent_results(conn, project, run_id, result, out, outcomes, analysis)
     jobs.event(conn, job["id"], "info", analysis["label"])
     return analysis
@@ -321,14 +358,23 @@ def run_audit_agents(conn: Any, project: Any, job: Any, run_id: int, result: dic
 def _store_agent_results(conn: Any, project: Any, run_id: int, result: dict, out: Path,
                          outcomes: list, analysis: dict[str, Any]) -> None:
     reported = [f for o in outcomes if o.status == "completed" for f in o.findings]
-    python_ids = {f["check_id"] for f in result.get("findings", [])}
-    findings = agent_runner.merge_findings(reported, python_ids)
+    python_checks: dict[str, dict[str, Any]] = {}
+    for f in result.get("findings", []):
+        entry = python_checks.setdefault(f["check_id"], {"severity": f["severity"], "urls": []})
+        if SEVERITY_ORDER.get(f["severity"], 9) < SEVERITY_ORDER.get(entry["severity"], 9):
+            entry["severity"] = f["severity"]
+        entry["urls"].extend(f.get("urls") or [])
+    findings = agent_runner.merge_findings(reported, python_checks)
     if analysis.get("mode") == "ai_agents":
         analysis["ai_findings"] = len(findings)
         analysis["ai_findings_reported"] = len(reported)
         analysis["ai_findings_new"] = sum(1 for f in findings if not f["evidence"].get("python_checks"))
+        analysis["ai_claims_contradicted"] = sum(len(getattr(o, "contradicted", [])) for o in outcomes)
+        analysis["conclusions"] = {c: sum(1 for f in findings if f["evidence"].get("conclusion") == c)
+                                   for c in ("confirmed_by_python", "checked", "partly_checked", "not_checked")}
     agents_info = [{"agent": o.agent, "status": o.status, "summary": o.summary, "score": o.score,
-                    "not_assessed": o.not_assessed, "strengths": getattr(o, "strengths", []), "error": o.error,
+                    "not_assessed": o.not_assessed, "strengths": getattr(o, "strengths", []),
+                    "contradicted": getattr(o, "contradicted", []), "error": o.error,
                     "findings": len(o.findings), "dropped": o.dropped,
                     "model": o.model, "input_tokens": o.input_tokens, "output_tokens": o.output_tokens}
                    for o in outcomes]

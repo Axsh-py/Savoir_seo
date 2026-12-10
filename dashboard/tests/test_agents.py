@@ -490,9 +490,9 @@ def test_token_limits_stop_agents(agent_env, conn, users, fake_openai, monkeypat
     config.reset_settings()
     pid = _project(conn, users, agent_env)
     job, run = _audit(conn, users, pid, ai_agents=True)
-    planned = conn.execute("SELECT status, error FROM agent_runs WHERE run_id=? AND reason NOT LIKE 'Needs%' "
-                           "AND reason NOT LIKE 'Compares%' AND reason NOT LIKE 'No %' AND reason NOT LIKE 'Runs in%'",
-                           (run["id"],)).fetchall()
+    rows = conn.execute("SELECT agent, status, error, reason FROM agent_runs WHERE run_id=?", (run["id"],)).fetchall()
+    planned = [r for r in rows if r["agent"] not in agents.NOT_AVAILABLE
+               and not r["reason"].startswith(("No ", "Runs in"))]
     assert planned and all(r["status"] == "skipped" and "Per-audit token limit" in r["error"] for r in planned)
     assert fake_openai.requests == []
     analysis = json.loads(run["summary_json"])["analysis"]

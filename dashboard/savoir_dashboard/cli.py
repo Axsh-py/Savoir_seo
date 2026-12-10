@@ -132,6 +132,17 @@ def _verify_key(_: argparse.Namespace) -> int:
     return 0 if out["not_decryptable"] == 0 else 1
 
 
+def _usage(_: argparse.Namespace) -> int:
+    from . import db, worker
+
+    conn = db.connect()
+    try:
+        print(json.dumps(worker.usage_report(conn), indent=2))
+    finally:
+        conn.close()
+    return 0
+
+
 def _create_user(args: argparse.Namespace) -> int:
     from . import db, models
 
@@ -284,6 +295,7 @@ def main(argv: list[str] | None = None) -> int:
     rs.add_argument("--allow-key-mismatch", action="store_true")
     rs.set_defaults(fn=_restore)
     sub.add_parser("verify-key").set_defaults(fn=_verify_key)
+    sub.add_parser("usage", help="AI agent token use per day, API host and run").set_defaults(fn=_usage)
     args = p.parse_args(argv)
     return args.fn(args)
 

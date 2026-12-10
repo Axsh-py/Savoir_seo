@@ -103,13 +103,16 @@ def build_envelope(project: dict[str, Any], run: dict[str, Any], result: dict[st
 def _envelope_finding(f: dict[str, Any]) -> dict[str, Any]:
     if f.get("source") == "ai":
         ev = f.get("evidence", {})
-        cites = "; ".join(f"{i['url']}: {i.get('observed', '')[:160]}" + (" [quote verified]" if i.get("verified") else "")
+        cites = "; ".join(f"{i['url']}: {i.get('observed', '')[:160]}" + (" [quote found]" if i.get("verified") else "")
                           for i in ev.get("items", [])[:3])
+        conclusion = {"confirmed_by_python": "a Python check found the same issue",
+                      "checked": "checked against measured data", "partly_checked": "partly checked against measured data",
+                      }.get(ev.get("conclusion", ""), "agent judgment, not independently checked")
         return {
             "title": f"[AI agent {', '.join(f['evidence'].get('agents') or [f['agent']])}] {f['title']}"
                      + (f" (also Python check {', '.join(f['evidence']['python_checks'])})" if f["evidence"].get("python_checks") else ""),
             "severity": f["severity"],
-            "description": f"{f['message']} Evidence ({ev.get('evidence_status')}, confidence {ev.get('confidence')}): {cites}.",
+            "description": f"{f['message']} Conclusion: {conclusion}. Evidence (confidence {ev.get('confidence')}): {cites}.",
             "recommendation": f.get("recommendation", ""),
             "effort": "Medium",
             "surface": "Codebase/CMS",
@@ -140,6 +143,14 @@ def _ai_readiness(ai: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
         block["score"] = geo["score"]
     if llms:
         block["llms_txt"] = f"HTTP {llms.get('status')}" if llms.get("status") != 200 else "present"
+    checks = {c.get("id"): c for c in ((site.get("agentic_check") or {}).get("checks") or [])}
+    if checks.get("llms-txt"):
+        block["llms_txt"] = f"{checks['llms-txt'].get('status')} (agentic_check.py: {checks['llms-txt'].get('title')})"
+    if checks:
+        counts: dict[str, int] = {}
+        for c in checks.values():
+            counts[c.get("status", "?")] = counts.get(c.get("status", "?"), 0) + 1
+        block["agentic_checks"] = ", ".join(f"{n} {k}" for k, n in sorted(counts.items())) + " (agentic_check.py)"
     crawlers = site.get("ai_crawler_access") or {}
     if crawlers:
         block["crawlers"] = {k: (f"HTTP {v.get('status')}" if v.get("status") else (v.get("error") or "no response"))

@@ -103,6 +103,8 @@ CATALOG: dict[str, tuple[str, str, str]] = {
     "transport": ("Security & Transport", PROPOSAL, "Hosting, TLS and header settings live outside the site source."),
     # Rendering
     "js-only-content": ("Rendering", PROPOSAL, "Server rendering change."),
+    # Contact details (Savoir check; upstream has no tel: check)
+    "tel-link-mismatch": ("Content Quality", REVIEW, "Which number is correct is a business fact a person must confirm."),
     # Performance (PageSpeed)
     "psi-poor-lcp": ("Performance", PROPOSAL, "Performance work needs profiling."),
     "psi-poor-cls": ("Performance", PROPOSAL, "Performance work needs profiling."),
@@ -157,6 +159,7 @@ FIX_GUIDANCE: dict[str, str] = {
     "og-url-relative": "Use an absolute og:url ({origin}{path}).",
     "og-image-relative": "Use an absolute og:image URL ({origin}/path/to/image).",
     "og-image-insecure": "Serve og:image over https:// and reference it with https://.",
+    "tel-link-mismatch": "Make the tel: link use exactly the number shown on the page, in international format (for example tel:+971XXXXXXXXX). It is usually one footer or contact component.",
     "og-image-wrong-host": "Reference the production image URL, not a development or staging host.",
     "og-image-broken": "Point og:image at an image that returns 200 with an image content type (1200x630 recommended).",
     "noindex": "Confirm whether this page should be indexed. If yes, remove the noindex directive in the page template or CMS SEO settings. Requires explicit approval.",

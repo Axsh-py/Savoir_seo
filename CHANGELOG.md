@@ -40,6 +40,33 @@ Python-check findings and existing runs are labelled "Python checks only".
 - Severity cards count Python findings plus new AI issues, with the split shown.
 - seo-local is chosen from the rendered page too, not only the raw HTML.
 
+### Fixed (comparison with upstream claude-seo b209a09)
+- Pages are rendered for every audit (up to `SAVOIR_SEO_RENDER_PAGES`, default 30), and the
+  JavaScript-dependency verdict uses upstream `render_page.py` `js_gap`. Python thin-content and
+  missing-H1 findings on rendered pages are annotated or replaced by `js-only-content`, which
+  lists only pages whose content really depends on JavaScript.
+- AI claims of empty or thin pages, JavaScript dependency and missing internal links are
+  checked against measured data (rendered word counts, `js_gap`, crawl link graph); contradicted
+  URLs are removed and fully contradicted claims are dropped and listed.
+- `links.internal_count` was misread as inbound links: renamed `outgoing_internal_links`, and the
+  bundle carries crawl inlinks, outlinks and click depth with a guide to the link fields.
+- A found quote no longer reads as a verified conclusion: findings show a quote check and a
+  separate conclusion status.
+- An AI issue that a Python check also reports takes the Python check's severity. It counts as
+  the same issue only when the Python check fired on one of the finding's pages (or is a
+  site-level check such as robots.txt, the sitemap or TLS): issue type alone linked a phone
+  finding to URL-structure checks and a missing-inlinks finding to anchor-text checks.
+- Raw-HTML `thin-content` and `missing-h1` no longer list JavaScript-dependent pages that have
+  the content after rendering; those pages are reported once, as `js-only-content`.
+- New `phone-link` issue type: AI phone-number findings merge and link to `tel-link-mismatch`.
+- The daily token ledger counts usage per API host; `savoir-seo-dashboard usage` reconciles it
+  with the runs. The unexplained 42,354 tokens were a test run against a stand-in endpoint.
+
+### Added (comparison with upstream claude-seo b209a09)
+- Upstream deterministic tools in the agents' evidence: `agentic_check`, `content_quality`,
+  `metadata_template`, `agent_ux_check` (HTML only) and `preload_check`; failures are reported.
+- `tel-link-mismatch`: click-to-call links that dial a different number from the one shown.
+
 ### Security
 - The OpenAI key is read only by the worker (`.env.openai`), never sent to the web app,
   sandboxd, build containers, the database, logs or reports; `sk-` keys are redacted.

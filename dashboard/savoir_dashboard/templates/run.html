@@ -29,6 +29,7 @@ Reports: <a href="/projects/{{ project.id }}/runs/{{ run.id }}/report.pdf">PDF</
 <h3><span class="src">{{ a.agent }}</span>{% if a.score is not none %} · score {{ a.score }}/100 <span class="small muted">(agent heuristic, not part of the health score)</span>{% endif %}</h3>
 <p class="small">{{ a.summary }}</p>
 {% if a.strengths %}<p class="small">Strengths noted: {{ a.strengths|join("; ") }}</p>{% endif %}
+{% if a.contradicted %}<p class="small">Claims removed because measured data contradicts them: {% for n in a.contradicted %}<b>{{ n.item }}</b> ({{ n.reason }}){% if not loop.last %}; {% endif %}{% endfor %}</p>{% endif %}
 {% if a.not_assessed %}<p class="small muted">Not assessed / notes about this audit: {% for n in a.not_assessed %}{{ n.item }} ({{ n.reason }}){% if not loop.last %}; {% endif %}{% endfor %}</p>{% endif %}
 {% endfor %}
 <p class="small muted">AI findings are proposals: they cite evidence the audit collected, each quoted excerpt is checked against that evidence, and AI Fix never acts on them. They do not change the health score.</p>
@@ -44,7 +45,7 @@ Reports: <a href="/projects/{{ project.id }}/runs/{{ run.id }}/report.pdf">PDF</
   <tr><td>robots.txt</td><td>{{ limits.robots_status }}{% if limits.robots_skipped %} · skipped by robots: {{ limits.robots_skipped }}{% endif %}</td></tr>
   <tr><td>Sitemap URLs</td><td>{{ limits.sitemap_urls_count }}{% if limits.uncrawled_sitemap_urls %} ({{ limits.uncrawled_sitemap_urls|length }} not crawled in this run){% endif %}</td></tr>
   <tr><td>Fetch errors</td><td>{{ limits.errors_count }}</td></tr>
-  <tr><td>Rendered evidence</td><td>{% if limits.rendering and limits.rendering.enabled %}{{ limits.rendering.pages|length }} page(s) rendered in Chromium for the Python checks{% if limits.rendering.agent_pages %} · {{ limits.rendering.agent_pages }} page(s) rendered for the AI agents{% endif %}{% if limits.rendering.agent_note %} · <span class="muted">{{ limits.rendering.agent_note }}</span>{% endif %}{% if limits.rendering.error %} · <span class="muted">{{ limits.rendering.error }}</span>{% endif %}{% else %}off{% endif %}</td></tr>
+  <tr><td>Rendered evidence</td><td>{% if limits.rendering and limits.rendering.enabled %}{{ limits.rendering.pages|length }} page(s) rendered in Chromium (limit {{ limits.rendering.limit or 3 }}){% if limits.rendering.pages %}, {{ limits.rendering.pages|selectattr("js_dependent")|list|length }} depend on JavaScript (upstream js_gap rule){% endif %}{% if limits.rendering.note %} · <span class="muted">{{ limits.rendering.note }}</span>{% endif %}{% if limits.rendering.page_errors %} · {{ limits.rendering.page_errors|length }} page(s) failed to render{% endif %}{% if limits.rendering.sandbox == false %} · <span class="muted">rendered without Chromium's sandbox on this system</span>{% endif %}{% if limits.rendering.error %} · <span class="muted">{{ limits.rendering.error }}</span>{% endif %}{% else %}off{% endif %}</td></tr>
 </table>
 {% if limits.unavailable %}
 <h3>Not measured in this run</h3>
@@ -62,6 +63,8 @@ Reports: <a href="/projects/{{ project.id }}/runs/{{ run.id }}/report.pdf">PDF</
 {% endif %}
 
 <h2>Findings</h2>
+{% set qs = {"verified": "quote found in page text", "verified_data": "quote found in audit data", "unverified": "quote not found", "observation": "no quote"} %}
+{% set cs = {"confirmed_by_python": "a Python check found the same issue", "checked": "checked against measurements", "partly_checked": "partly checked against measurements", "not_checked": "agent judgment, not independently checked"} %}
 <div class="filters small">Severity:
   <a href="?category={{ filters.category }}&amp;policy={{ filters.policy }}" class="{{ 'on' if not filters.severity }}">all</a>
   {% for sev in ["Critical", "High", "Medium", "Low", "Info"] %}<a href="?severity={{ sev }}&amp;category={{ filters.category }}&amp;policy={{ filters.policy }}" class="{{ 'on' if filters.severity == sev }}">{{ sev }}</a>{% endfor %}
@@ -93,7 +96,7 @@ Reports: <a href="/projects/{{ project.id }}/runs/{{ run.id }}/report.pdf">PDF</
     {% if can_fix %}<td>{% if f.source == "ai" %}<input type="checkbox" disabled title="AI Fix does not act on AI-agent findings" aria-label="{{ f.title }} (AI finding, not fixable)">{% else %}<input type="checkbox" name="finding_id" value="{{ f.id }}" aria-label="Select {{ f.title }}">{% endif %}</td>{% endif %}
     <td><span class="pill sev-{{ f.severity }}">{{ f.severity }}</span></td>
     <td><a href="/projects/{{ project.id }}/runs/{{ run.id }}/findings/{{ f.id }}">{{ f.title }}</a><br><span class="small muted">{{ f.message|truncate(180) }}</span>
-      <br>{% if f.source == "ai" %}<span class="pill st-needs_review">AI agent</span> <span class="src">{{ (f.evidence.agents or [f.agent])|join(", ") }}</span> <span class="src">evidence {{ f.evidence.evidence_status|replace("verified_data", "verified in audit data") }}</span> <span class="src">confidence {{ f.evidence.confidence }}</span>{% if f.evidence.python_checks %} <span class="src">also Python: {{ f.evidence.python_checks|join(", ") }}</span>{% endif %}{% else %}<span class="pill st-blocked">Python check</span> <span class="src">{{ f.check_id }}</span> {% if f.evidence.source %}<span class="src">{{ f.evidence.source }}</span>{% endif %}{% endif %}</td>
+      <br>{% if f.source == "ai" %}<span class="pill st-needs_review">AI agent</span> <span class="src">{{ (f.evidence.agents or [f.agent])|join(", ") }}</span> <span class="src">{{ qs.get(f.evidence.evidence_status, f.evidence.evidence_status) }}</span> <span class="src">conclusion: {{ cs.get(f.evidence.conclusion or "not_checked") }}</span> <span class="src">confidence {{ f.evidence.confidence }}</span>{% if f.evidence.python_checks %} <span class="src">also Python: {{ f.evidence.python_checks|join(", ") }}</span>{% endif %}{% else %}<span class="pill st-blocked">Python check</span> <span class="src">{{ f.check_id }}</span> {% if f.evidence.source %}<span class="src">{{ f.evidence.source }}</span>{% endif %}{% set raw_only = (f.evidence.rendered or {}).values()|select("equalto", "not present after rendering (JavaScript changes it)")|list|length %}{% if raw_only %} <span class="src" title="Present in the raw server HTML (what crawlers that do not run JavaScript see) but not after rendering">{{ raw_only }} of {{ f.urls|length }} URL(s): raw HTML only</span>{% endif %}{% endif %}</td>
     <td class="small">{{ f.category }}</td>
     <td class="small">{{ f.urls|length }}</td>
     <td><span class="pill pol-{{ f.fix_policy }}" title="{{ f.policy_reason }}">{{ f.fix_policy }}</span></td>

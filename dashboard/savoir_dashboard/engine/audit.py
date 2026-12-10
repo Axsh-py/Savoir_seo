@@ -39,7 +39,11 @@ Progress = Callable[[float, str, str], None]
 MAX_EVIDENCE_ITEMS = 40
 MAX_STATUS_PROBES = 60
 MAX_IMAGE_PROBES = 15
-MAX_RENDER_PAGES = 3
+MAX_RENDER_PAGES = 3  # always rendered; more up to AuditOptions.render_pages while time allows
+RENDERED_ADDS = {"tel-link-mismatch"}
+# Raw-HTML checks that a JavaScript-dependent page fails only because its content is added by
+# JavaScript: on those pages the issue is reported once, as js-only-content.
+RESOLVED_BY_RENDERING = {"thin-content", "missing-h1"}
 FETCH_CAP_BYTES = 10 * 1024 * 1024
 EXCERPT_CHARS = 600
 
@@ -195,6 +199,7 @@ _TITLES = {
     "server-error": "Page returns a server error",
     "page-unreachable": "Page could not be fetched",
     "js-only-content": "Main content appears only after JavaScript runs",
+    "tel-link-mismatch": "Click-to-call link dials a different number than the one shown",
 }
 
 
@@ -313,8 +318,64 @@ def _meta(soup: BeautifulSoup, prop: str) -> Optional[str]:
     return str(tag.get("content") or "").strip()
 
 
+_PHONE_TEXT = re.compile(r"(?<![\w+])((?:\+|00)?\(?\d[\d\s().-]{6,20}\d)")
+
+
+def _phone(raw: str) -> tuple[str, bool]:
+    """Digits of a phone number and whether it is written in international form (+ or 00)."""
+    raw = raw.strip()
+    digits = re.sub(r"\D", "", raw)
+    intl = raw.startswith("+") or raw.startswith("00")
+    if raw.startswith("00"):
+        digits = digits[2:]
+    return digits, intl
+
+
+def same_phone(a: tuple[str, bool], b: tuple[str, bool]) -> bool:
+    """Equal numbers; a national number (leading 0) matches the end of an international one."""
+    (da, ia), (db, ib) = a, b
+    if da == db:
+        return True
+    if ia and ib:
+        return False  # two international numbers must match exactly (+7... is not +971...)
+    nat, other = (da, db) if not ia else (db, da)
+    nat = nat.lstrip("0")
+    return len(nat) >= 7 and other.endswith(nat)
+
+
+def phone_link_checks(soup: BeautifulSoup) -> list[dict[str, Any]]:
+    """tel: links whose number differs from the number shown on the page.
+
+    Upstream has no such check (page_checks.py and render_page.py skip tel: links). A tel: link
+    is flagged when it matches no visible number but shares its last 7 digits with one: the
+    same number with a typo (a dropped or wrong country-code digit) sends calls elsewhere.
+    """
+    tels: dict[str, str] = {}
+    for a in soup.find_all("a", href=True):
+        href = str(a["href"]).strip()
+        if href.lower().startswith("tel:"):
+            tels.setdefault(href, a.get_text(" ", strip=True))
+    if not tels:
+        return []
+    body = BeautifulSoup(str(soup), "lxml")
+    for tag in body(["script", "style", "noscript", "template", "head"]):
+        tag.decompose()
+    shown = [m.strip() for m in _PHONE_TEXT.findall(body.get_text(" "))]
+    shown = [x for x in dict.fromkeys(shown) if 8 <= len(re.sub(r"\D", "", x)) <= 15]
+    out = []
+    for href, label in tels.items():
+        link = _phone(href[4:].split("?")[0].replace("%20", " "))
+        candidates = shown + ([label] if 8 <= len(re.sub(r"\D", "", label)) <= 15 else [])
+        if any(same_phone(link, _phone(c)) for c in candidates):
+            continue
+        near = [c for c in candidates if _phone(c)[0][-7:] == link[0][-7:]]
+        if near:
+            out.append({"href": href, "shown": near[0]})
+    return out
+
+
 def savoir_page_checks(html: str, page_url: str, expected_origin: str) -> list[dict[str, Any]]:
-    """Canonical and social-preview URL checks against the configured origin."""
+    """Canonical, social-preview and phone-link checks against the configured origin."""
     soup = BeautifulSoup(html, "lxml")
     out: list[dict[str, Any]] = []
     site_https = expected_origin.startswith("https://")
@@ -357,6 +418,10 @@ def savoir_page_checks(html: str, page_url: str, expected_origin: str) -> list[d
         host = (parts.hostname or "").lower()
         if host and host != exp_host and _DEV_HOST_RE.search(host):
             add("og-image-wrong-host", "Medium", f"{prop} points at '{host}', which looks like a development or staging host.", img)
+    for m in phone_link_checks(soup):
+        add("tel-link-mismatch", "High",
+            f"The click-to-call link {m['href']} dials a different number from the one shown on the page "
+            f"({m['shown']}): visitors who tap it reach another number.", f"{m['href']} vs shown {m['shown']}")
     return out
 
 
@@ -389,8 +454,8 @@ class AuditOptions:
     local_target: bool = False
     pagespeed_key: str = ""
     pagespeed_strategy: str = "mobile"
+    render_pages: int = MAX_RENDER_PAGES  # pages rendered in Chromium (time budget permitting)
     agent_evidence: bool = False  # collect the evidence bundle for the AI specialist agents
-    agent_render_pages: int = 0  # with agent_evidence: render up to this many pages for the agents
 
 
 def _status_probe(fetcher: RecordingFetcher, url: str) -> dict[str, Any]:
@@ -694,57 +759,80 @@ def run_audit(opts: AuditOptions, *, fetcher: Optional[RecordingFetcher] = None,
                    message=f"The social preview image {img} returns HTTP {probe['status']} ({probe['content_type'] or 'no content type'}).",
                    source="http", observed={"image": img, **probe})
 
-    # Rendered evidence (browser)
-    rendering: dict[str, Any] = {"enabled": bool(opts.render), "pages": [], "error": None}
+    # Rendered evidence (browser). Every crawled HTML page up to opts.render_pages is rendered once
+    # in Chromium (upstream render_page.py --mode always). Its js_gap (raw versus rendered words,
+    # links, title, canonical) decides JavaScript dependency with the upstream heuristics, and each
+    # raw-HTML finding is marked per URL as still present, or not, after rendering.
+    rendering: dict[str, Any] = {"enabled": bool(opts.render), "pages": [], "error": None, "limit": opts.render_pages}
     rendered_html_by_url: dict[str, str] = {}
     if opts.render and page_html and not isinstance(fetcher, MappedFetcher):
-        progress(0.82, "render", "Rendering pages in Chromium")
+        targets = list(page_html)[: max(1, opts.render_pages)]
+        progress(0.82, "render", f"Rendering {len(targets)} page(s) in Chromium")
         try:
             import render_page  # noqa: WPS433
 
-            for url in list(page_html)[:MAX_RENDER_PAGES]:
-                if time.monotonic() >= deadline:
+            for i, url in enumerate(targets):
+                if i >= MAX_RENDER_PAGES and time.monotonic() >= deadline - 60:
+                    rendering["note"] = (f"Stopped after {i} of {len(targets)} pages to stay inside the time budget; "
+                                         "the other pages have raw-HTML evidence only.")
                     break
                 r = render_page.render_page(url, mode="always", timeout_ms=20000, extract_content=False)
                 if r.get("error") or not r.get("content"):
                     err = str(r.get("error") or "no rendered content")
                     if "Executable doesn't exist" in err or "playwright" in err.lower():
                         err = "Chromium is not installed for the audit runtime (run: python -m playwright install chromium)."
-                    rendering["error"] = err.splitlines()[0][:300]
-                    break
+                        rendering["error"] = err
+                        break
+                    rendering.setdefault("page_errors", []).append({"url": url, "error": err.splitlines()[0][:200]})
+                    continue
+                if r.get("sandbox") is False:
+                    rendering["sandbox"] = False
                 rendered_html = r["content"]
                 rendered_html_by_url[url] = rendered_html
-                raw_words = len(re.findall(r"\w+", BeautifulSoup(page_html[url], "lxml").get_text(" ")))
-                ren_words = len(re.findall(r"\w+", BeautifulSoup(rendered_html, "lxml").get_text(" ")))
-                rendering["pages"].append({"url": url, "raw_words": raw_words, "rendered_words": ren_words})
-                if ren_words > 150 and raw_words < ren_words * 0.5:
+                gap = r.get("js_gap") or {}
+                raw_words = (gap.get("raw") or {}).get("words")
+                ren_words = (gap.get("rendered") or {}).get("words")
+                if raw_words is None:
+                    raw_words = len(re.findall(r"\w+", BeautifulSoup(page_html[url], "lxml").get_text(" ")))
+                    ren_words = len(re.findall(r"\w+", BeautifulSoup(rendered_html, "lxml").get_text(" ")))
+                entry = {"url": url, "raw_words": raw_words, "rendered_words": ren_words,
+                         "raw_links": (gap.get("raw") or {}).get("links"), "rendered_links": (gap.get("rendered") or {}).get("links"),
+                         "js_dependent": bool(gap.get("significant")), "reasons": [str(x)[:200] for x in (gap.get("reasons") or [])][:6],
+                         "is_spa": r.get("is_spa")}
+                rendering["pages"].append(entry)
+                if entry["js_dependent"]:
                     fb.add("js-only-content", url, severity="High",
-                           message=f"The server HTML has {raw_words} words; after JavaScript the page has {ren_words}. Crawlers that do not render miss most of the content.",
-                           source="rendered_dom", observed={"raw_words": raw_words, "rendered_words": ren_words})
+                           message=(f"The server HTML has {raw_words} words; after JavaScript the page has {ren_words}. "
+                                    "Crawlers that do not run JavaScript (most AI crawlers, social previews) miss what only "
+                                    "JavaScript adds: " + "; ".join(entry["reasons"][:2])).strip(),
+                           source="rendered_dom", observed={k: entry[k] for k in ("raw_words", "rendered_words", "raw_links", "rendered_links", "reasons")})
                 rendered_ids = {i["id"] for i in page_checks.run_checks(rendered_html, url, r.get("headers") or {}).get("findings", [])}
-                rendered_ids |= {o["id"] for o in savoir_page_checks(rendered_html, url, expected_origin)}
+                own_rendered = savoir_page_checks(rendered_html, url, expected_origin)
+                rendered_ids |= {o["id"] for o in own_rendered}
                 for f in fb.findings.values():
                     if url in f["urls"] and f["evidence"]["source"] == "raw_html":
                         f["evidence"].setdefault("rendered", {})[url] = (
                             "also present after rendering" if f["check_id"] in rendered_ids else "not present after rendering (JavaScript changes it)"
                         )
-            # The AI agents need the rendered text of every page they read: without it a page that
-            # builds its content with JavaScript looks empty. These extra renders feed only the
-            # agents' evidence; the Python checks above (and the health score) are unchanged.
-            if opts.agent_evidence and not rendering["error"]:
-                extra = [u for u in page_html if u not in rendered_html_by_url][: max(0, opts.agent_render_pages - len(rendered_html_by_url))]
-                if extra:
-                    progress(0.84, "render", f"Rendering {len(extra)} more page(s) in Chromium for the AI agents")
-                for url in extra:
-                    if time.monotonic() >= deadline - 60:
-                        rendering["agent_note"] = "Stopped rendering for the AI agents to stay inside the time budget."
-                        break
-                    r = render_page.render_page(url, mode="always", timeout_ms=20000, extract_content=False)
-                    if r.get("error") or not r.get("content"):
-                        rendering.setdefault("agent_errors", []).append({"url": url, "error": str(r.get("error") or "no rendered content").splitlines()[0][:200]})
-                        continue
-                    rendered_html_by_url[url] = r["content"]
-                rendering["agent_pages"] = len(rendered_html_by_url)
+                # Checks whose evidence may exist only in the rendered page (a footer built by JavaScript).
+                for o in own_rendered:
+                    if o["id"] in RENDERED_ADDS and not any(url in f["urls"] for f in fb.findings.values() if f["check_id"] == o["id"]):
+                        fb.add(o["id"], url, severity=o["severity"], message=o["message"], source="rendered_dom", observed=o["observed"])
+            # A raw-HTML "thin" or "no H1" on a page whose rendered version has the content is the
+            # JavaScript-dependency issue, already reported as js-only-content for that page: the
+            # URL moves there instead of being reported as thin (what visitors see is not thin).
+            js_pages = {p["url"] for p in rendering["pages"] if p["js_dependent"]}
+            moved: dict[str, list[str]] = {}
+            for f in list(fb.findings.values()):
+                if f["check_id"] not in RESOLVED_BY_RENDERING:
+                    continue
+                for url in [u for u in f["urls"] if u in js_pages
+                            and str((f["evidence"].get("rendered") or {}).get(u, "")).startswith("not present")]:
+                    fb.drop(f["check_id"], url)
+                    moved.setdefault(f["check_id"], []).append(url)
+            if moved:
+                rendering["moved_to_js_only_content"] = moved
+            rendering["rendered"] = len(rendered_html_by_url)
             if rendering["pages"]:
                 data_sources.append("render_page")
         except Exception as exc:
@@ -795,10 +883,23 @@ def run_audit(opts: AuditOptions, *, fetcher: Optional[RecordingFetcher] = None,
         try:
             from . import evidence
 
+            home_url = raw_url if opts.mode == "page" else expected_origin + "/"
+            crawl_info = {"crawl_complete": meta.get("crawl_complete"), "truncated": meta.get("truncated"),
+                          "pages_crawled": meta.get("pages_crawled"), "orphans_verified": summary.get("orphans_verified"),
+                          "orphan_urls": (summary.get("orphan_urls") or [])[:30] if summary.get("orphans_verified") else None,
+                          "least_linked_pages": (summary.get("least_linked_pages") or [])[:10]}
+            extras = {"link_graph": {p["url"]: {"inlinks": p.get("inlinks"), "outlinks": p.get("outlinks"), "depth": p.get("depth")}
+                                     for p in pages},
+                      "crawl": crawl_info, "rendering": {e["url"]: e for e in rendering["pages"]}}
+            progress(0.97, "evidence", "Running the upstream deterministic checks for the agents (agentic_check, content_quality, ...)")
+            tools = evidence.run_tools(home_url, page_html, rendered_html_by_url, home_headers)
+            for name, status in tools["tools"].items():
+                if status != "ok":
+                    unavailable.append({"metric": f"Upstream tool {name}", "reason": status})
             agent_evidence = evidence.collect(
-                fetcher, expected_origin, raw_url if opts.mode == "page" else expected_origin + "/", page_html,
+                fetcher, expected_origin, home_url, page_html,
                 rendered_html_by_url, fetcher.responses.get(expected_origin + "/robots.txt") or {}, sitemap_urls,
-                checked_urls, _decode)
+                checked_urls, _decode, extras=extras, tools=tools)
         except Exception as exc:
             unavailable.append({"metric": "AI agent evidence bundle", "reason": f"{type(exc).__name__}: {exc}"[:200]})
 
