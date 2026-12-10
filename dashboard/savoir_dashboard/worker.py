@@ -114,6 +114,7 @@ def execute_audit(conn: Any, job: Any, params: dict[str, Any]) -> None:
         "transport": True, "local_target": bool(local_env), "pagespeed_key": psi_key,
         "pagespeed_strategy": psi.get("config", {}).get("strategy", "mobile") or "mobile",
         "agent_evidence": want_agents,
+        "agent_render_pages": s.agent_render_pages if want_agents else 0,
     }
     cur = conn.execute(
         "INSERT INTO runs(project_id, job_id, mode, url, status, started_at) VALUES (?,?,?,?, 'running', ?)",
@@ -319,9 +320,16 @@ def run_audit_agents(conn: Any, project: Any, job: Any, run_id: int, result: dic
 
 def _store_agent_results(conn: Any, project: Any, run_id: int, result: dict, out: Path,
                          outcomes: list, analysis: dict[str, Any]) -> None:
-    findings = [f for o in outcomes if o.status == "completed" for f in o.findings]
+    reported = [f for o in outcomes if o.status == "completed" for f in o.findings]
+    python_ids = {f["check_id"] for f in result.get("findings", [])}
+    findings = agent_runner.merge_findings(reported, python_ids)
+    if analysis.get("mode") == "ai_agents":
+        analysis["ai_findings"] = len(findings)
+        analysis["ai_findings_reported"] = len(reported)
+        analysis["ai_findings_new"] = sum(1 for f in findings if not f["evidence"].get("python_checks"))
     agents_info = [{"agent": o.agent, "status": o.status, "summary": o.summary, "score": o.score,
-                    "not_assessed": o.not_assessed, "error": o.error, "findings": len(o.findings), "dropped": o.dropped,
+                    "not_assessed": o.not_assessed, "strengths": getattr(o, "strengths", []), "error": o.error,
+                    "findings": len(o.findings), "dropped": o.dropped,
                     "model": o.model, "input_tokens": o.input_tokens, "output_tokens": o.output_tokens}
                    for o in outcomes]
     with db.tx(conn):

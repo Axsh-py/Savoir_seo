@@ -122,8 +122,9 @@ sent as each agent's system prompt. Code: `dashboard/savoir_dashboard/engine/age
 
 1. The Python audit runs as before (crawl, checks, rendering). With agents on, it also
    collects an evidence bundle: per page, the head metadata, headings, JSON-LD, links, image
-   alt coverage and a bounded text excerpt (raw HTML, plus the rendered DOM for rendered
-   pages); for the site, robots.txt, sitemap URLs, `/llms.txt`, `/llms-full.txt` and the
+   alt coverage and a bounded text excerpt of the raw HTML, plus the page after JavaScript
+   (Chromium renders up to `SAVOIR_SEO_AGENT_RENDER_PAGES` pages for the agents; a page it
+   did not render is marked `not_rendered`, so agents never call it empty); for the site, robots.txt, sitemap URLs, `/llms.txt`, `/llms-full.txt` and the
    homepage fetched with AI crawler user agents (OAI-SearchBot, GPTBot, ChatGPT-User,
    ClaudeBot, Claude-SearchBot, PerplexityBot, Googlebot, Bingbot).
 2. The worker picks the specialists as the orchestrator does:
@@ -142,8 +143,14 @@ sent as each agent's system prompt. Code: `dashboard/savoir_dashboard/engine/age
    content as untrusted data, not to repeat Python findings, and to list what it could not
    assess instead of guessing. AI assistant visibility is never measured.
 4. Every AI finding must cite a URL of the audited site; findings without one are dropped
-   (counted on the run page). Quoted excerpts are checked against the bundle: a finding is
-   `verified` when a quote is found, `unverified` when not. AI findings are stored with
+   (counted on the run page). Notes about the audit itself (data it lacked, action lists)
+   go to the agent's "not assessed" list and strengths to its summary, not to the findings.
+   Quoted excerpts are checked against the bundle: `verified` when a quote is in the page
+   text, `verified in audit data` when it is in the audit's data (status codes, metadata),
+   `unverified` when not. Each finding names an issue type: the same issue from several
+   agents is stored once, listing every agent, with the severity most of them chose, and an
+   issue a Python check already reported is linked to that check. The severity cards count
+   Python findings plus AI issues no Python check covers. AI findings are stored with
    `source='ai'` and the agent name, always as **proposals**: AI Fix refuses them (web app
    and worker). They do not change the health score, which stays the Python score. Run
    comparison uses the Python findings only.
@@ -169,6 +176,7 @@ the analysis label in the limitations, and the GEO agent's AI readiness summary.
 | `SAVOIR_SEO_AGENT_MAX_OUTPUT_TOKENS` | 8000 | Per request (reasoning tokens count) |
 | `SAVOIR_SEO_AGENT_MAX_INPUT_CHARS` | 120000 | Prompt size per agent; the bundle is shrunk to fit |
 | `SAVOIR_SEO_AGENT_AUDIT_TOKEN_LIMIT` | 600000 | All agents of one audit. An agent that would pass it is skipped, not run |
+| `SAVOIR_SEO_AGENT_RENDER_PAGES` | 30 | Pages rendered in Chromium for the agents' evidence (the Python checks render 3). Each takes a few seconds and stays inside the audit time budget |
 | `SAVOIR_SEO_AGENT_DAILY_TOKEN_LIMIT` | 3000000 | Whole server per UTC day (0 = none). Usage is counted in the database (`meta`, `agent_tokens:<date>`) |
 
 The web app never has the key: the worker publishes whether agents are configured, the

@@ -10,11 +10,12 @@
 <div class="kpis">
   <div class="kpi"><b>{{ summary.scores.health }}</b><span>health score (Python checks)</span></div>
   <div class="kpi"><b>{{ source_counts.python }}</b><span>Python findings</span></div>
-  <div class="kpi"><b>{% if analysis.mode == "ai_agents" %}{{ source_counts.ai }}{% else %}—{% endif %}</b><span>AI agent findings</span></div>
-  {% for sev in ["Critical", "High", "Medium", "Low"] %}<div class="kpi"><b>{{ summary.scores.severity_counts.get(sev, 0) }}</b><span>{{ sev }}</span></div>{% endfor %}
+  <div class="kpi"><b>{% if analysis.mode == "ai_agents" %}{{ source_counts.ai }}{% else %}—{% endif %}</b><span>AI agent findings{% if analysis.ai_findings_reported and analysis.ai_findings_reported != source_counts.ai %}<br><small>merged from {{ analysis.ai_findings_reported }} agent reports</small>{% endif %}</span></div>
+  {% for sev in ["Critical", "High", "Medium", "Low"] %}{% set c = severity_cards[sev] %}<div class="kpi"><b>{{ c.total }}</b><span>{{ sev }}{% if analysis.mode == "ai_agents" %}<br><small>{{ c.python }} Python · {{ c.ai }} AI</small>{% endif %}</span></div>{% endfor %}
   <div class="kpi"><b>{{ summary.scores.fixable }}</b><span>auto-fixable</span></div>
   <div class="kpi"><b>{{ summary.pages_checked }}</b><span>pages checked</span></div>
 </div>
+{% if analysis.mode == "ai_agents" %}<p class="small muted">Severity cards count Python findings plus AI-agent issues that no Python check already reported (an AI finding that overlaps a Python check is linked to it, not counted twice).</p>{% endif %}
 <p class="small">Stack: <b>{{ summary.stack }}</b>{% if summary.stack_evidence %} ({{ summary.stack_evidence }}){% endif %} · data sources: {{ summary.data_sources|join(", ") }} ·
 Reports: <a href="/projects/{{ project.id }}/runs/{{ run.id }}/report.pdf">PDF</a> · <a href="/projects/{{ project.id }}/runs/{{ run.id }}/report.html">HTML</a> · <a href="/projects/{{ project.id }}/runs/{{ run.id }}/report.xlsx">Excel</a>
 {% if other_runs %} · compare with
@@ -27,7 +28,8 @@ Reports: <a href="/projects/{{ project.id }}/runs/{{ run.id }}/report.pdf">PDF</
 {% for a in ai_details.get("agents", []) if a.status == "completed" %}
 <h3><span class="src">{{ a.agent }}</span>{% if a.score is not none %} · score {{ a.score }}/100 <span class="small muted">(agent heuristic, not part of the health score)</span>{% endif %}</h3>
 <p class="small">{{ a.summary }}</p>
-{% if a.not_assessed %}<p class="small muted">Not assessed: {% for n in a.not_assessed %}{{ n.item }} ({{ n.reason }}){% if not loop.last %}; {% endif %}{% endfor %}</p>{% endif %}
+{% if a.strengths %}<p class="small">Strengths noted: {{ a.strengths|join("; ") }}</p>{% endif %}
+{% if a.not_assessed %}<p class="small muted">Not assessed / notes about this audit: {% for n in a.not_assessed %}{{ n.item }} ({{ n.reason }}){% if not loop.last %}; {% endif %}{% endfor %}</p>{% endif %}
 {% endfor %}
 <p class="small muted">AI findings are proposals: they cite evidence the audit collected, each quoted excerpt is checked against that evidence, and AI Fix never acts on them. They do not change the health score.</p>
 </details>
@@ -42,7 +44,7 @@ Reports: <a href="/projects/{{ project.id }}/runs/{{ run.id }}/report.pdf">PDF</
   <tr><td>robots.txt</td><td>{{ limits.robots_status }}{% if limits.robots_skipped %} · skipped by robots: {{ limits.robots_skipped }}{% endif %}</td></tr>
   <tr><td>Sitemap URLs</td><td>{{ limits.sitemap_urls_count }}{% if limits.uncrawled_sitemap_urls %} ({{ limits.uncrawled_sitemap_urls|length }} not crawled in this run){% endif %}</td></tr>
   <tr><td>Fetch errors</td><td>{{ limits.errors_count }}</td></tr>
-  <tr><td>Rendered evidence</td><td>{% if limits.rendering and limits.rendering.enabled %}{{ limits.rendering.pages|length }} page(s) rendered in Chromium{% if limits.rendering.error %} · <span class="muted">{{ limits.rendering.error }}</span>{% endif %}{% else %}off{% endif %}</td></tr>
+  <tr><td>Rendered evidence</td><td>{% if limits.rendering and limits.rendering.enabled %}{{ limits.rendering.pages|length }} page(s) rendered in Chromium for the Python checks{% if limits.rendering.agent_pages %} · {{ limits.rendering.agent_pages }} page(s) rendered for the AI agents{% endif %}{% if limits.rendering.agent_note %} · <span class="muted">{{ limits.rendering.agent_note }}</span>{% endif %}{% if limits.rendering.error %} · <span class="muted">{{ limits.rendering.error }}</span>{% endif %}{% else %}off{% endif %}</td></tr>
 </table>
 {% if limits.unavailable %}
 <h3>Not measured in this run</h3>
@@ -91,7 +93,7 @@ Reports: <a href="/projects/{{ project.id }}/runs/{{ run.id }}/report.pdf">PDF</
     {% if can_fix %}<td>{% if f.source == "ai" %}<input type="checkbox" disabled title="AI Fix does not act on AI-agent findings" aria-label="{{ f.title }} (AI finding, not fixable)">{% else %}<input type="checkbox" name="finding_id" value="{{ f.id }}" aria-label="Select {{ f.title }}">{% endif %}</td>{% endif %}
     <td><span class="pill sev-{{ f.severity }}">{{ f.severity }}</span></td>
     <td><a href="/projects/{{ project.id }}/runs/{{ run.id }}/findings/{{ f.id }}">{{ f.title }}</a><br><span class="small muted">{{ f.message|truncate(180) }}</span>
-      <br>{% if f.source == "ai" %}<span class="pill st-needs_review">AI agent</span> <span class="src">{{ f.agent }}</span> <span class="src">evidence {{ f.evidence.evidence_status }}</span> <span class="src">confidence {{ f.evidence.confidence }}</span>{% else %}<span class="pill st-blocked">Python check</span> <span class="src">{{ f.check_id }}</span> {% if f.evidence.source %}<span class="src">{{ f.evidence.source }}</span>{% endif %}{% endif %}</td>
+      <br>{% if f.source == "ai" %}<span class="pill st-needs_review">AI agent</span> <span class="src">{{ (f.evidence.agents or [f.agent])|join(", ") }}</span> <span class="src">evidence {{ f.evidence.evidence_status|replace("verified_data", "verified in audit data") }}</span> <span class="src">confidence {{ f.evidence.confidence }}</span>{% if f.evidence.python_checks %} <span class="src">also Python: {{ f.evidence.python_checks|join(", ") }}</span>{% endif %}{% else %}<span class="pill st-blocked">Python check</span> <span class="src">{{ f.check_id }}</span> {% if f.evidence.source %}<span class="src">{{ f.evidence.source }}</span>{% endif %}{% endif %}</td>
     <td class="small">{{ f.category }}</td>
     <td class="small">{{ f.urls|length }}</td>
     <td><span class="pill pol-{{ f.fix_policy }}" title="{{ f.policy_reason }}">{{ f.fix_policy }}</span></td>

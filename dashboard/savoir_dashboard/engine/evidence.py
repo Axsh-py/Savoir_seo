@@ -6,8 +6,10 @@ the audit child process (so url_safety and the per-job local-target allowlist ap
 and stored in the run's result as ``agent_evidence``:
 
   pages     per crawled HTML page: status, head metadata, headings, JSON-LD, links,
-            image alt coverage and a bounded text excerpt of the raw HTML; plus the
-            rendered (JavaScript) text for the pages Chromium rendered
+            image alt coverage and a bounded text excerpt of the raw HTML; plus
+            ``rendered``: the page after JavaScript (status "rendered"), or status
+            "not_rendered" when Chromium did not render it (raw HTML only, never
+            "the page is empty")
   site      robots.txt (full text, bounded), sitemap URLs, llms.txt / llms-full.txt,
             and the homepage fetched with AI crawler user agents (status and size)
 
@@ -29,6 +31,17 @@ JSONLD_CHARS = 2500
 ROBOTS_CHARS = 6000
 LLMS_CHARS = 3000
 MAX_PAGES = 30
+SAME_AS_RENDERED = "(same text as rendered.text_excerpt)"
+NOT_RENDERED_NOTE = ("Chromium did not render this page in this audit (render limit or time budget). Only the raw "
+                     "server HTML is known: say nothing about what visitors or Google see after JavaScript.")
+RENDERING_GUIDE = (
+    "pages[].word_count, text_excerpt, title, headings are the RAW server HTML: what crawlers that do not run "
+    "JavaScript see. pages[].rendered (status 'rendered') is the same page after JavaScript ran in Chromium: what "
+    "visitors and Google's renderer see. A page with little raw text but a full rendered text is NOT empty: it depends "
+    "on JavaScript. When rendered.status is 'not_rendered', nothing is known about the page after JavaScript. "
+    "Snapshots are taken at load without scrolling: a number that reads 0 (for example '+ 0 Offices') may be a "
+    "broken counter or one that counts up later, so it needs a person to confirm it."
+)
 
 # User agents of AI crawlers whose access the GEO agent assesses (homepage only).
 AI_CRAWLER_UAS: dict[str, str] = {
@@ -119,12 +132,17 @@ def collect(fetcher: Any, origin: str, home_url: str, page_html: dict[str, str],
         if url in rendered_html:
             r = page_facts(rendered_html[url], url, origin)
             facts["rendered"] = {
+                "status": "rendered",
                 "title": r["title"], "meta_description": r["meta_description"], "canonical": r["canonical"],
                 "headings": r["headings"], "word_count": r["word_count"], "text_excerpt": r["text_excerpt"][:RENDERED_TEXT_CHARS],
                 "jsonld": r["jsonld"], "og": r["og"],
+                "links": {"tel": r["links"]["tel"], "mailto": r["links"]["mailto"]},
+                "images": r["images"],
             }
+            if facts["text_excerpt"] and facts["text_excerpt"][:400] == r["text_excerpt"][:400]:
+                facts["text_excerpt"] = SAME_AS_RENDERED  # identical text: send it once
         else:
-            facts["rendered"] = None
+            facts["rendered"] = {"status": "not_rendered", "note": NOT_RENDERED_NOTE}
         pages.append(facts)
     robots_body = decode(robots_res.get("body") or b"", robots_res.get("headers") or {}) if robots_res else ""
     site: dict[str, Any] = {
@@ -135,6 +153,9 @@ def collect(fetcher: Any, origin: str, home_url: str, page_html: dict[str, str],
         "sitemap_urls_sample": sitemap_urls[:40],
         "crawl": [{"url": c.get("url"), "status": c.get("status"), "error": c.get("error")} for c in checked_urls[:60]],
         "rendered_pages": sorted(rendered_html),
+        "rendering": {"rendered": sum(1 for p in pages if p["rendered"]["status"] == "rendered"),
+                      "not_rendered": sum(1 for p in pages if p["rendered"]["status"] != "rendered"),
+                      "how_to_read": RENDERING_GUIDE},
     }
     for path in ("/llms.txt", "/llms-full.txt"):
         res = fetcher.fetch(origin + path, max_bytes=256 * 1024)
@@ -181,7 +202,7 @@ def to_prompt_json(bundle: dict[str, Any], pages: list[str] | None, max_chars: i
         limit = int(limit * 0.6)
         for p in data["pages"]:
             p["text_excerpt"] = p["text_excerpt"][:limit]
-            if p.get("rendered"):
+            if (p.get("rendered") or {}).get("text_excerpt"):
                 p["rendered"]["text_excerpt"] = p["rendered"]["text_excerpt"][:limit]
             p["jsonld"] = [j[:limit] for j in p["jsonld"]]
         text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
@@ -192,8 +213,18 @@ def to_prompt_json(bundle: dict[str, Any], pages: list[str] | None, max_chars: i
     return text
 
 
+def _data_norm(s: str) -> str:
+    """Lower-case, single spaces, and no spaces around JSON punctuation."""
+    return re.sub(r'\s*([:,{}\[\]])\s*', r"\1", _WS.sub(" ", s or "").strip().lower())
+
+
 def haystack(bundle: dict[str, Any]) -> dict[str, str]:
-    """Normalised searchable text per URL (plus '*' for site-level files), for quote verification."""
+    """Normalised searchable text for quote verification.
+
+    One entry per page URL with the page's text (raw and rendered), '*' for the text of the
+    site files (robots.txt, llms.txt), and '#data' for the whole bundle as compact JSON: an agent that quotes the audit
+    data itself (for example ``"status":404``) is checked against that.
+    """
     def norm(s: str) -> str:
         return _WS.sub(" ", s or "").strip().lower()
 
@@ -204,8 +235,23 @@ def haystack(bundle: dict[str, Any]) -> dict[str, str]:
                  json.dumps(p.get("og", {}), ensure_ascii=False), json.dumps(p.get("links", {}), ensure_ascii=False)]
         r = p.get("rendered") or {}
         parts += [r.get("title") or "", " ".join(r.get("headings", []) or []), r.get("text_excerpt") or "",
-                  " ".join(r.get("jsonld", []) or [])]
+                  " ".join(r.get("jsonld", []) or []), json.dumps(r.get("og", {}), ensure_ascii=False),
+                  json.dumps(r.get("links", {}), ensure_ascii=False)]
         out[p["url"]] = norm(" ".join(parts))
     site = bundle.get("site", {})
-    out["*"] = norm(json.dumps(site, ensure_ascii=False))
+    files = [(site.get("robots_txt") or {}).get("text") or ""]
+    files += [(site.get(k) or {}).get("text") or "" for k in ("llms.txt", "llms-full.txt")]
+    out["*"] = norm(" ".join(files))  # text of the site files; everything else in the bundle is audit data
+    out["#data"] = _data_norm(json.dumps(bundle, ensure_ascii=False, separators=(",", ":")))
     return out
+
+
+def quote_found(quote: str, text: str, data: bool = False) -> bool:
+    """True when every part of ``quote`` (split at '...' elisions) occurs in ``text``."""
+    q = _data_norm(quote) if data else norm_text(quote)
+    parts = [x.strip() for x in re.split(r"\.\.\.|\u2026", q) if len(x.strip()) >= 3]
+    return bool(parts) and all(x in text for x in parts)
+
+
+def norm_text(s: str) -> str:
+    return _WS.sub(" ", s or "").strip().lower()

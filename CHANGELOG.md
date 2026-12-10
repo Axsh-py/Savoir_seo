@@ -26,6 +26,20 @@ Python-check findings and existing runs are labelled "Python checks only".
 - Settings: model and allowed models, concurrency, timeout, bounded retries, output and input
   limits, per-audit and daily token limits (`.env.openai.example`).
 
+### Fixed (first live run against a JavaScript-built site)
+- Agents read pages as "empty" when only the first 3 pages were rendered: Chromium now renders
+  up to `SAVOIR_SEO_AGENT_RENDER_PAGES` (30) pages for the agents, unrendered pages are marked
+  `not_rendered`, and the agents are told how raw and rendered text differ. The Python checks
+  and health score are unchanged.
+- The same issue reported by several agents is merged into one finding (by issue type), listing
+  every agent; an issue a Python check already reported is linked to it.
+- Notes about the audit itself ("SERP data not available", action lists, business type) and
+  strengths are no longer listed as findings.
+- Quotes of the audit data (status codes, metadata) are verified against it
+  (`verified in audit data`) instead of being marked unverified.
+- Severity cards count Python findings plus new AI issues, with the split shown.
+- seo-local is chosen from the rendered page too, not only the raw HTML.
+
 ### Security
 - The OpenAI key is read only by the worker (`.env.openai`), never sent to the web app,
   sandboxd, build containers, the database, logs or reports; `sk-` keys are redacted.

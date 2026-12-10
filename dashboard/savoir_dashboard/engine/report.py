@@ -106,7 +106,8 @@ def _envelope_finding(f: dict[str, Any]) -> dict[str, Any]:
         cites = "; ".join(f"{i['url']}: {i.get('observed', '')[:160]}" + (" [quote verified]" if i.get("verified") else "")
                           for i in ev.get("items", [])[:3])
         return {
-            "title": f"[AI agent {f['agent']}] {f['title']}",
+            "title": f"[AI agent {', '.join(f['evidence'].get('agents') or [f['agent']])}] {f['title']}"
+                     + (f" (also Python check {', '.join(f['evidence']['python_checks'])})" if f["evidence"].get("python_checks") else ""),
             "severity": f["severity"],
             "description": f"{f['message']} Evidence ({ev.get('evidence_status')}, confidence {ev.get('confidence')}): {cites}.",
             "recommendation": f.get("recommendation", ""),

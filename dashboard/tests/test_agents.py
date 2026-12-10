@@ -65,21 +65,38 @@ class FakeOpenAI:
                     "summary": f"{agent} reviewed the evidence.",
                     "score": 62 if agent == "seo-geo" else None,
                     "findings": [
-                        {"title": f"{agent}: unsourced experience claim", "severity": "Medium",
+                        {"kind": "issue", "issue_type": "eeat-trust",
+                         "title": f"{agent}: unsourced experience claim", "severity": "High" if agent == "seo-sxo" else "Medium",
                          "description": "A key claim has no source.", "recommendation": "Cite the source.",
                          "urls": [origin + "/"],
                          "evidence": [{"url": origin + "/", "observation": "Claim without a source",
                                        "quote": "over 20 years of Dubai real estate experience"}],
                          "confidence": "high"},
-                        {"title": f"{agent}: invented finding", "severity": "High", "description": "x",
+                        {"kind": "issue", "issue_type": "other",
+                         "title": f"{agent}: invented finding", "severity": "High", "description": "x",
                          "recommendation": "y", "urls": ["https://elsewhere.invalid/"],
                          "evidence": [{"url": "https://elsewhere.invalid/", "observation": "off-site", "quote": ""}],
                          "confidence": "low"},
-                        {"title": f"{agent}: misquoted", "severity": "Low", "description": "x", "recommendation": "y",
+                        {"kind": "issue", "issue_type": "other",
+                         "title": f"{agent}: misquoted", "severity": "Low", "description": "x", "recommendation": "y",
                          "urls": [origin + "/about/"],
                          "evidence": [{"url": origin + "/about/", "observation": "quote not on the page",
                                        "quote": "this sentence does not appear anywhere"}],
                          "confidence": "medium"},
+                        {"kind": "issue", "issue_type": "robots-txt",
+                         "title": f"{agent}: robots.txt review", "severity": "Low", "description": "x", "recommendation": "y",
+                         "urls": [origin + "/robots.txt"],
+                         "evidence": [{"url": origin + "/robots.txt", "observation": "robots.txt answers 200",
+                                       "quote": '"robots_txt": {"status": 200'}],
+                         "confidence": "high"},
+                        {"kind": "audit_note", "issue_type": "other",
+                         "title": f"{agent}: SERP intent cannot be determined", "severity": "Critical", "description": "no SERP data",
+                         "recommendation": "", "urls": [origin + "/"],
+                         "evidence": [{"url": origin + "/", "observation": "no SERP data", "quote": ""}], "confidence": "high"},
+                        {"kind": "strength", "issue_type": "other",
+                         "title": f"{agent}: pages are prerendered", "severity": "Info", "description": "good",
+                         "recommendation": "", "urls": [origin + "/"],
+                         "evidence": [{"url": origin + "/", "observation": "static HTML", "quote": ""}], "confidence": "high"},
                     ],
                     "not_assessed": [{"item": "AI assistant citations", "reason": "not measured in this runtime"}],
                 }
@@ -203,12 +220,96 @@ def test_findings_must_cite_site_evidence_and_quotes_are_checked():
         {"title": "Misquote", "severity": "Bogus", "description": "d", "recommendation": "r", "urls": [origin + "/"],
          "evidence": [{"url": origin + "/", "observation": "o", "quote": "not on the page"}], "confidence": "?"},
     ]}
-    out, dropped = agents.normalize_findings("seo-content", content, origin, bundle, "gpt-test")
+    content["findings"] += [
+        {"title": "Status from the audit data", "severity": "Low", "description": "d", "recommendation": "r", "urls": [],
+         "evidence": [{"url": origin + "/", "observation": "o", "quote": '"title": "Home", ... "rendered": null'}],
+         "confidence": "high"},
+        {"kind": "issue", "title": "Top prioritized actions (Critical → Low)", "severity": "Critical", "description": "list",
+         "recommendation": "r", "urls": [], "evidence": [{"url": origin + "/", "observation": "o", "quote": ""}], "confidence": "high"},
+        {"kind": "audit_note", "title": "Sitemap expansion missing", "severity": "High", "description": "not in bundle",
+         "recommendation": "r", "urls": [], "evidence": [{"url": origin + "/", "observation": "o", "quote": ""}], "confidence": "high"},
+        {"kind": "strength", "title": "Robots allows all", "severity": "Info", "description": "good",
+         "recommendation": "", "urls": [], "evidence": [{"url": origin + "/", "observation": "o", "quote": ""}], "confidence": "high"},
+    ]
+    out, dropped, notes = agents.normalize_findings("seo-content", content, origin, bundle, "gpt-test")
     assert dropped == 2
     by = {f["title"]: f for f in out}
     assert by["Real"]["evidence"]["evidence_status"] == "verified" and by["Real"]["urls"] == [origin + "/"]
     assert by["Misquote"]["evidence"]["evidence_status"] == "unverified" and by["Misquote"]["severity"] == "Low"
+    # A quote of the audit data itself (status codes, metadata, with '...' elisions) is checked against that data.
+    assert by["Status from the audit data"]["evidence"]["evidence_status"] == "verified_data"
+    # Notes about the audit and strengths are not findings.
+    assert {n["item"]: n["kind"] for n in notes} == {"Top prioritized actions (Critical → Low)": "audit_note",
+                                                    "Sitemap expansion missing": "audit_note", "Robots allows all": "strength"}
+    assert set(by) == {"Real", "Misquote", "Status from the audit data"}
     assert all(f["fix_policy"] == "proposal" and f["source"] == "ai" and f["check_id"] == "ai-content" for f in out)
+    assert all(f["evidence"]["issue_type"] == "other" and f["evidence"]["kind"] == "issue" for f in out)
+
+
+def _ai(agent, title, severity, issue_type, status="verified", url="https://x.example/"):
+    return {"fingerprint": f"ai-{agent}-{title}", "check_id": f"ai-{agent}", "category": "Technical SEO", "severity": severity,
+            "title": title, "message": "m", "recommendation": "r", "fix_policy": "proposal", "policy_reason": "",
+            "urls": [url], "source": "ai", "agent": agent,
+            "evidence": {"source": "ai_agent", "agent": agent, "agents": [agent], "model": "m", "kind": "issue",
+                         "issue_type": issue_type, "confidence": "high", "evidence_status": status,
+                         "items": [{"url": url, "observed": f"{agent} saw it", "quote": "", "verified": None}]}}
+
+
+def test_local_signals_are_read_from_the_rendered_page():
+    page = {"url": "https://x.example/contact", "jsonld": [], "text_excerpt": evidence.SAME_AS_RENDERED,
+            "links": {"tel": [], "external": []},
+            "rendered": {"status": "rendered", "jsonld": [], "text_excerpt": "Emaar Business Park, Building 4, Office 502",
+                         "links": {"tel": ["tel:+971505074686"], "mailto": []}}}
+    assert agents.detect_signals({"pages": [page]}, "react-router")["local"]
+
+
+def test_the_same_issue_from_several_agents_is_merged_once():
+    found = [
+        _ai("seo-technical", "No robots.txt and no sitemap", "Critical", "robots-txt", "unverified"),
+        _ai("seo-sitemap", "robots.txt not present", "Low", "robots-txt", "verified_data", "https://x.example/robots.txt"),
+        _ai("seo-agentic", "robots.txt missing", "Low", "robots-txt", "observation"),
+        _ai("seo-geo", "No llms.txt", "Medium", "llms-txt"),
+        _ai("seo-sxo", "Hero lacks a call to action", "High", "other"),
+        _ai("seo-content", "Weak author signals", "Medium", "other"),
+    ]
+    merged = agents.merge_findings(found, {"robots-missing", "thin-content"})
+    assert len(merged) == 4
+    robots = next(f for f in merged if f["evidence"]["issue_type"] == "robots-txt")
+    assert robots["severity"] == "Low"  # the severity most agents chose, not the loudest
+    assert robots["title"] == "robots.txt not present"  # the best-evidenced report leads
+    assert robots["evidence"]["agents"] == ["seo-technical", "seo-sitemap", "seo-agentic"]
+    assert robots["evidence"]["python_checks"] == ["robots-missing"] and robots["evidence"]["evidence_status"] == "verified_data"
+    assert set(robots["urls"]) == {"https://x.example/", "https://x.example/robots.txt"}
+    assert len(robots["evidence"]["reported_as"]) == 3 and {i["agent"] for i in robots["evidence"]["items"]} == {
+        "seo-technical", "seo-sitemap", "seo-agentic"}
+    llms = next(f for f in merged if f["evidence"]["issue_type"] == "llms-txt")
+    assert llms["evidence"]["python_checks"] == [] and llms["evidence"]["reported_as"] == []
+    assert len({f["fingerprint"] for f in merged}) == 4
+
+
+def test_the_bundle_says_which_pages_were_rendered():
+    class Fetcher:
+        def fetch(self, url, max_bytes=0):
+            return {"status": 404, "headers": {}, "body": b""}
+
+    origin = "https://x.example"
+    raw = "<html><head><title>T</title></head><body><div id=root></div></body></html>"
+    full = "<html><head><title>T</title></head><body><h1>Dubai Marina</h1><p>" + "Waterfront towers and yachts. " * 40 + "</p></body></html>"
+    import unittest.mock as um
+    with um.patch.object(evidence, "ai_crawler_access", lambda url: {}):
+        bundle = evidence.collect(Fetcher(), origin, origin + "/", {origin + "/a": raw, origin + "/b": raw, origin + "/c": full},
+                                  {origin + "/a": full, origin + "/c": full}, {"status": 404}, [], [],
+                                  lambda b, h: b.decode())
+    pages = {p["url"]: p for p in bundle["pages"]}
+    assert pages[origin + "/a"]["word_count"] == 1 and pages[origin + "/a"]["rendered"]["status"] == "rendered"
+    assert pages[origin + "/a"]["rendered"]["word_count"] > 150
+    assert pages[origin + "/b"]["rendered"]["status"] == "not_rendered" and "raw server HTML" in pages[origin + "/b"]["rendered"]["note"]
+    assert pages[origin + "/c"]["text_excerpt"] == evidence.SAME_AS_RENDERED  # identical text is sent once
+    assert bundle["site"]["rendering"]["rendered"] == 2 and bundle["site"]["rendering"]["not_rendered"] == 1
+    assert "NOT empty" in bundle["site"]["rendering"]["how_to_read"]
+    hay = evidence.haystack(bundle)
+    assert evidence.quote_found("Waterfront towers and yachts", hay[origin + "/c"])
+    assert evidence.quote_found('"status": "not_rendered"', hay["#data"], data=True)
 
 
 def test_openai_keys_are_redacted():
@@ -255,8 +356,14 @@ def test_audit_runs_agents_and_merges_their_findings(agent_env, conn, users, fak
     assert "Disallow" in geo_user and '"GPTBot"' in geo_user  # robots.txt and AI crawler access
     assert CLAIM in geo_user and "<python_findings>" in geo_user
 
+    # The system prompt carries the runtime rules for raw versus rendered text, kinds and issue types.
+    system = sent["seo-geo"]["body"]["messages"][0]["content"]
+    assert "Never call a page empty" in system
+    assert "issue_type" in system and "audit_note" in system
+    assert "how_to_read" in geo_user
+
     rows = {r["agent"]: r for r in conn.execute("SELECT * FROM agent_runs WHERE run_id=?", (run["id"],))}
-    assert rows["seo-geo"]["status"] == "completed" and rows["seo-geo"]["finding_count"] == 2
+    assert rows["seo-geo"]["status"] == "completed" and rows["seo-geo"]["finding_count"] == 3
     assert rows["seo-geo"]["dropped_count"] == 1 and rows["seo-geo"]["input_tokens"] == 1200
     assert rows["seo-cluster"]["status"] == "skipped" and "SERP" in rows["seo-cluster"]["reason"]
 
@@ -264,10 +371,22 @@ def test_audit_runs_agents_and_merges_their_findings(agent_env, conn, users, fak
     python = [f for f in found if f["source"] == "python"]
     ai = [f for f in found if f["source"] == "ai"]
     assert python and ai and all(f["fix_policy"] == "proposal" and f["agent"] for f in ai)
-    geo = next(f for f in ai if f["agent"] == "seo-geo" and "unsourced" in f["title"])
+    # The same issue from every agent is stored once, naming every agent; severity is the majority's.
+    unsourced = [f for f in ai if "unsourced" in f["title"]]
+    assert len(unsourced) == 1
+    geo = unsourced[0]
     ev = json.loads(geo["evidence_json"])
-    assert ev["evidence_status"] == "verified" and ev["model"] == "gpt-test-2026" and geo["category"] == "AI Search Readiness"
+    assert ev["evidence_status"] == "verified" and ev["model"] == "gpt-test-2026" and geo["severity"] == "Medium"
+    assert set(ev["agents"]) == set(sent) and len(ev["reported_as"]) == len(sent)
+    robots = [f for f in ai if "robots.txt review" in f["title"]]
+    assert len(robots) == 1 and json.loads(robots[0]["evidence_json"])["evidence_status"] == "verified_data"
+    assert len([f for f in ai if "misquoted" in f["title"]]) == len(sent)  # issue type "other" is never merged
     assert not any("invented" in f["title"] for f in ai)  # off-site evidence is dropped
+    assert not any("SERP intent" in f["title"] or "prerendered" in f["title"] for f in ai)  # notes are not findings
+    assert analysis["ai_findings"] == len(ai) and analysis["ai_findings_reported"] == 3 * len(sent)
+    details = json.loads(Path(run["result_path"]).read_text())["ai_analysis"]["agents"]
+    geo_info = next(a for a in details if a["agent"] == "seo-geo")
+    assert any("SERP intent" in n["item"] for n in geo_info["not_assessed"]) and geo_info["strengths"] == ["seo-geo: pages are prerendered"]
     # The health score is still the deterministic Python score.
     assert json.loads(run["summary_json"])["scores"]["health"] == json.loads(Path(run["result_path"]).read_text())["scores"]["health"]
 
@@ -282,9 +401,10 @@ def test_audit_runs_agents_and_merges_their_findings(agent_env, conn, users, fak
     page = alice.get(f"/projects/{pid}/runs/{run['id']}").text
     assert "AI agent audit" in page and "Python checks only" not in page
     assert "seo-geo" in page and "AI agent findings" in page and "health score (Python checks)" in page
+    assert f"merged from {3 * len(sent)} agent reports" in page and "Python · " in page
     assert alice.get(f"/projects/{pid}/runs/{run['id']}?source=ai").text.count('class="pill st-needs_review">AI agent<') == len(ai)
     fpage = alice.get(f"/projects/{pid}/runs/{run['id']}/findings/{geo['id']}").text
-    assert "Quote found in evidence" in fpage and "Fix with AI" not in fpage
+    assert "Quote found" in fpage and "Fix with AI" not in fpage and f"Merged from {len(sent)} agent reports" in fpage
     api = alice.get(f"/api/projects/{pid}/jobs/{job['id']}").json()
     assert {a["agent"] for a in api["agents"]} >= {"seo-geo"} and FAKE_KEY not in json.dumps(api)
     for path in ("/", f"/projects/{pid}", f"/projects/{pid}/jobs/{job['id']}"):
@@ -308,7 +428,7 @@ def test_audit_runs_agents_and_merges_their_findings(agent_env, conn, users, fak
     env = report.build_envelope(dict(models.project_for(conn, models.user_by_id(conn, users["alice"]), pid)),
                                 {"date": "2026-12-10"}, result, [])
     titles = [f["title"] for c in env["categories"] for f in c["findings"]]
-    assert any(t.startswith("[AI agent seo-geo]") for t in titles)
+    assert any(t.startswith("[AI agent seo-") and "seo-geo" in t and "unsourced" in t for t in titles)
     assert env["ai_readiness"]["score"] == 62 and "AI agent audit" not in env["limitations"][0]
     assert "Python checks + AI agent analysis" in env["limitations"][0]
     outcome = validate_audit_data(env)

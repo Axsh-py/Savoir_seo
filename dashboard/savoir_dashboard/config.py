@@ -77,6 +77,7 @@ class Settings:
     agent_audit_token_limit: int = 600000
     agent_daily_token_limit: int = 3000000
     agent_reasoning_effort: str = ""
+    agent_render_pages: int = 30
     agents_dir: Path = REPO_ROOT / "agents"
     skills_dir: Path = REPO_ROOT / "skills"
 
@@ -183,6 +184,7 @@ def load_settings() -> Settings:
         agent_audit_token_limit=_int("SAVOIR_SEO_AGENT_AUDIT_TOKEN_LIMIT", 600000, 10000, 10000000),
         agent_daily_token_limit=_int("SAVOIR_SEO_AGENT_DAILY_TOKEN_LIMIT", 3000000, 0, 1000000000),
         agent_reasoning_effort=os.environ.get("SAVOIR_SEO_AGENT_REASONING_EFFORT", "").strip().lower(),
+        agent_render_pages=_int("SAVOIR_SEO_AGENT_RENDER_PAGES", 30, 0, 100),
         agents_dir=Path(os.environ.get("SAVOIR_SEO_AGENTS_DIR") or (REPO_ROOT / "agents")).resolve(),
         skills_dir=Path(os.environ.get("SAVOIR_SEO_SKILLS_DIR") or (REPO_ROOT / "skills")).resolve(),
     )

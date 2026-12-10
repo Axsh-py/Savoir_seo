@@ -429,6 +429,13 @@ def run_page(request: Request, project_id: int, run_id: int, severity: str = "",
         analysis = summary.get("analysis") or LEGACY_ANALYSIS
         source_counts = {"python": sum(1 for f in findings if f.get("source", "python") == "python"),
                          "ai": sum(1 for f in findings if f.get("source") == "ai")}
+        # Severity cards: Python findings plus AI issues no Python check already covers.
+        severity_cards = {}
+        for sev in ("Critical", "High", "Medium", "Low"):
+            py_n = sum(1 for f in findings if f.get("source", "python") == "python" and f["severity"] == sev)
+            ai_n = sum(1 for f in findings if f.get("source") == "ai" and f["severity"] == sev
+                       and not (f.get("evidence") or {}).get("python_checks"))
+            severity_cards[sev] = {"total": py_n + ai_n, "python": py_n, "ai": ai_n}
         latest_fix = {}
         for item in models.fix_items(ctx.conn, project_id):
             latest_fix.setdefault(item["fingerprint"], item)
@@ -438,7 +445,7 @@ def run_page(request: Request, project_id: int, run_id: int, severity: str = "",
         return render(request, ctx, "run.html", project=project, role=role, run=run, summary=summary,
                       limits=db.loads(run["limits_json"], {}), findings=shown, all_count=len(findings), categories=cats,
                       filters={"severity": severity, "category": category, "policy": policy, "source": source},
-                      latest_fix=latest_fix, analysis=analysis, source_counts=source_counts,
+                      latest_fix=latest_fix, analysis=analysis, source_counts=source_counts, severity_cards=severity_cards,
                       agent_runs=agent_runs_for(ctx.conn, run_id), ai_details=result.get("ai_analysis", {}),
                       other_runs=other_runs, checked_urls=result.get("checked_urls", []), metrics=result.get("metrics", {}),
                       connection=conn_info, robots=result.get("robots", {}),

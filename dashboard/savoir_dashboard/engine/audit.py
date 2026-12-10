@@ -390,6 +390,7 @@ class AuditOptions:
     pagespeed_key: str = ""
     pagespeed_strategy: str = "mobile"
     agent_evidence: bool = False  # collect the evidence bundle for the AI specialist agents
+    agent_render_pages: int = 0  # with agent_evidence: render up to this many pages for the agents
 
 
 def _status_probe(fetcher: RecordingFetcher, url: str) -> dict[str, Any]:
@@ -727,6 +728,23 @@ def run_audit(opts: AuditOptions, *, fetcher: Optional[RecordingFetcher] = None,
                         f["evidence"].setdefault("rendered", {})[url] = (
                             "also present after rendering" if f["check_id"] in rendered_ids else "not present after rendering (JavaScript changes it)"
                         )
+            # The AI agents need the rendered text of every page they read: without it a page that
+            # builds its content with JavaScript looks empty. These extra renders feed only the
+            # agents' evidence; the Python checks above (and the health score) are unchanged.
+            if opts.agent_evidence and not rendering["error"]:
+                extra = [u for u in page_html if u not in rendered_html_by_url][: max(0, opts.agent_render_pages - len(rendered_html_by_url))]
+                if extra:
+                    progress(0.84, "render", f"Rendering {len(extra)} more page(s) in Chromium for the AI agents")
+                for url in extra:
+                    if time.monotonic() >= deadline - 60:
+                        rendering["agent_note"] = "Stopped rendering for the AI agents to stay inside the time budget."
+                        break
+                    r = render_page.render_page(url, mode="always", timeout_ms=20000, extract_content=False)
+                    if r.get("error") or not r.get("content"):
+                        rendering.setdefault("agent_errors", []).append({"url": url, "error": str(r.get("error") or "no rendered content").splitlines()[0][:200]})
+                        continue
+                    rendered_html_by_url[url] = r["content"]
+                rendering["agent_pages"] = len(rendered_html_by_url)
             if rendering["pages"]:
                 data_sources.append("render_page")
         except Exception as exc:
