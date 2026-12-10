@@ -3,7 +3,7 @@
 {% block content %}
 <div class="crumbs"><a href="/">Websites</a> / <a href="/projects/{{ project.id }}">{{ project.name }}</a> / Compare</div>
 <h1>Run {{ older.id }} → run {{ newer.id }}</h1>
-<p class="sub">{{ older.started_at|ts }} ({{ older.mode }}) → {{ newer.started_at|ts }} ({{ newer.mode }}). Findings are matched by fingerprint (check + affected element).</p>
+<p class="sub">{{ older.started_at|ts }} ({{ older.mode }}) → {{ newer.started_at|ts }} ({{ newer.mode }}). Findings are matched by fingerprint (check + affected element). Only the deterministic Python checks are compared: AI-agent findings are worded differently on every run.</p>
 {% if older.mode != newer.mode or older.url != newer.url %}<div class="alert">These runs used different scopes ({{ older.mode }} {{ older.url }} vs {{ newer.mode }} {{ newer.url }}). Some differences may come from scope, not site changes.</div>{% endif %}
 <div class="kpis">
   <div class="kpi"><b>{{ s_old.scores.health if s_old.scores else "—" }} → {{ s_new.scores.health if s_new.scores else "—" }}</b><span>health</span></div>

@@ -22,7 +22,7 @@ from typing import Any, Iterator
 
 from .config import settings
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 # Version 1 (Savoir SEO 1.0.0). Frozen: change the schema with a migration instead.
 SCHEMA_V1 = """
@@ -262,6 +262,34 @@ MIGRATIONS: dict[int, list[str]] = {
         "CREATE INDEX job_events_job ON job_events(job_id, id)",
         "CREATE INDEX fix_items_job ON fix_items(job_id)",
         "CREATE INDEX findings_project ON findings(project_id, fingerprint)",
+    ],
+    # Version 3 (1.2.0): AI specialist agents in audits. Each finding records where it came from
+    # ('python' check or 'ai' agent); agent_runs tracks every planned agent of a run.
+    3: [
+        "ALTER TABLE findings ADD COLUMN source TEXT NOT NULL DEFAULT 'python'",
+        "ALTER TABLE findings ADD COLUMN agent TEXT",
+        """CREATE TABLE agent_runs (
+            id INTEGER PRIMARY KEY,
+            run_id INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+            project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            job_id INTEGER REFERENCES jobs(id),
+            agent TEXT NOT NULL,
+            status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'completed', 'failed', 'skipped', 'cancelled')),
+            reason TEXT NOT NULL DEFAULT '',
+            model TEXT,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            input_tokens INTEGER,
+            output_tokens INTEGER,
+            finding_count INTEGER NOT NULL DEFAULT 0,
+            dropped_count INTEGER NOT NULL DEFAULT 0,
+            summary TEXT NOT NULL DEFAULT '',
+            error TEXT NOT NULL DEFAULT '',
+            created_at REAL NOT NULL,
+            started_at REAL,
+            finished_at REAL
+        )""",
+        "CREATE INDEX agent_runs_run ON agent_runs(run_id, id)",
+        "CREATE INDEX findings_source ON findings(run_id, source)",
     ],
 }
 assert max(MIGRATIONS) == SCHEMA_VERSION

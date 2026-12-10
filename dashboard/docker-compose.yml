@@ -1,6 +1,7 @@
 # Savoir SEO: web + worker + sandbox launcher + Caddy (automatic HTTPS). Run from this directory:
 #   cp .env.example .env         # SAVOIR_SEO_SECRET_KEY, SAVOIR_SEO_DOMAIN (never AI keys here)
 #   cp .env.ai.example .env.ai   # ANTHROPIC_API_KEY for AI Fix (read only by sandboxd)
+#   cp .env.openai.example .env.openai   # OPENAI_API_KEY for AI specialist agents in audits (read only by the worker)
 #   docker compose --profile build build   # app image + sandbox step image
 #   docker compose up -d
 #   docker compose run --rm web create-user you@example.com --admin --password-env INITIAL_PASSWORD
@@ -8,14 +9,15 @@
 #
 # Isolation (docs/OPERATIONS.md, "Sandbox"):
 #   web       database + app secret; no Docker access, no AI key, no route to sandboxd.
-#   worker    database + app secret + git tokens; runs git and the re-checks; asks sandboxd to run
-#             install/build/AI steps; never has the Docker socket or the AI key.
+#   worker    database + app secret + git tokens + the OpenAI key (audit agents); runs git, the re-checks
+#             and the AI specialist agents (OpenAI API calls, no tools); asks sandboxd to run
+#             install/build/AI Fix steps; never has the Docker socket or the AI Fix key.
 #   sandboxd  the only service with the Docker socket and the AI key; never sees /data or .env.
 #             Each step runs in a throwaway container that mounts only that job's checkout.
 name: savoir-seo
 
 x-app: &app
-  image: ${SAVOIR_SEO_IMAGE:-savoir-seo:1.1.0}
+  image: ${SAVOIR_SEO_IMAGE:-savoir-seo:1.2.0}
   build:
     context: ..
     dockerfile: dashboard/Dockerfile
@@ -38,6 +40,12 @@ services:
   worker:
     <<: *app
     command: ["worker"]
+    # .env.openai (optional): the OpenAI key for the audit agents. Only the worker reads it; without it
+    # audits run the Python checks only and say so.
+    env_file:
+      - path: .env
+      - path: .env.openai
+        required: false
     environment:
       SAVOIR_SEO_SANDBOX_URL: http://sandboxd:8765
       SAVOIR_SEO_SANDBOX_ROOT: /sandbox-work
@@ -58,14 +66,14 @@ services:
     stop_grace_period: 60s
 
   sandboxd:
-    image: ${SAVOIR_SEO_IMAGE:-savoir-seo:1.1.0}
+    image: ${SAVOIR_SEO_IMAGE:-savoir-seo:1.2.0}
     command: ["sandboxd"]
     # Not .env: sandboxd never receives the app secret key or database settings.
     env_file:
       - path: .env.ai
         required: false
     environment:
-      SAVOIR_SEO_SANDBOX_IMAGE: ${SAVOIR_SEO_SANDBOX_IMAGE:-savoir-seo-sandbox:1.1.0}
+      SAVOIR_SEO_SANDBOX_IMAGE: ${SAVOIR_SEO_SANDBOX_IMAGE:-savoir-seo-sandbox:1.2.0}
       SAVOIR_SEO_SANDBOX_VOLUME: ${SAVOIR_SEO_SANDBOX_VOLUME:-savoir-seo-sandbox-work}
       SAVOIR_SEO_SANDBOX_NETWORK: ${SAVOIR_SEO_SANDBOX_NETWORK:-savoir-seo-sandbox}
       SAVOIR_SEO_SANDBOX_TOKEN_FILE: /control/token
@@ -86,7 +94,7 @@ services:
   # Builds the step-container image sandboxd runs (never started as a service):
   #   docker compose --profile build build sandbox-image
   sandbox-image:
-    image: ${SAVOIR_SEO_SANDBOX_IMAGE:-savoir-seo-sandbox:1.1.0}
+    image: ${SAVOIR_SEO_SANDBOX_IMAGE:-savoir-seo-sandbox:1.2.0}
     build:
       context: ..
       dockerfile: dashboard/Dockerfile
@@ -110,7 +118,7 @@ services:
   # One-off backup to ./backups on the host (outside every Docker volume):
   #   docker compose --profile tools run --rm backup
   backup:
-    image: ${SAVOIR_SEO_IMAGE:-savoir-seo:1.1.0}
+    image: ${SAVOIR_SEO_IMAGE:-savoir-seo:1.2.0}
     profiles: ["tools"]
     command: ["backup", "--out", "/backups", "--keep", "14"]
     env_file: .env

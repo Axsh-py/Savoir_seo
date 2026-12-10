@@ -12,7 +12,7 @@ from . import models
 from .config import settings
 from .engine import ai_runtime
 
-AUDIT_PARAMS = {"mode", "url", "max_pages", "max_depth", "render", "simulate_missing_browser"}
+AUDIT_PARAMS = {"mode", "url", "max_pages", "max_depth", "render", "simulate_missing_browser", "ai_agents", "ai_model"}
 FIX_PARAMS = {"finding_ids", "max_pages"}
 PUSH_PARAMS = {"fix_job_id"}
 MAX_FINDINGS_PER_FIX = 20
@@ -78,6 +78,16 @@ def check_job(conn: sqlite3.Connection, job: Any) -> dict[str, Any]:
         url = params.get("url") or project["base_url"]
         if models.origin_of(url) != models.origin_of(project["base_url"]):
             raise PolicyError("The audit URL is not on the project's website origin.")
+        if "ai_agents" in params and not isinstance(params["ai_agents"], bool):
+            raise PolicyError("Audit job parameter ai_agents must be true or false.")
+        model = params.get("ai_model")
+        if model is not None:
+            if not isinstance(model, str) or not model:
+                raise PolicyError("Audit job parameter ai_model must be a model name.")
+            # Only the worker knows the configured models (the web app checks the list the worker publishes).
+            if settings().agents_configured and model not in settings().allowed_agent_models:
+                raise PolicyError(f"The AI model {model!r} is not allowed on this server "
+                                  f"(allowed: {', '.join(settings().allowed_agent_models)}; SAVOIR_SEO_AGENT_MODELS).")
         return params
     if kind == "fix":
         extra = set(params) - FIX_PARAMS
@@ -87,6 +97,12 @@ def check_job(conn: sqlite3.Connection, job: Any) -> dict[str, Any]:
         ids = params.get("finding_ids")
         if not isinstance(ids, list) or not ids or len(ids) > MAX_FINDINGS_PER_FIX or not all(isinstance(i, int) for i in ids):
             raise PolicyError("Fix job needs 1 to 20 finding ids.")
+        marks = ",".join("?" * len(ids))
+        ai = conn.execute(f"SELECT COUNT(*) FROM findings WHERE project_id=? AND id IN ({marks}) AND source='ai'",
+                          (project["id"], *ids)).fetchone()[0]
+        if ai:
+            raise PolicyError("AI Fix does not act on findings from the AI specialist agents; a person must confirm "
+                              "and apply those.")
         if user is None or (not user["is_admin"] and models.role_on(conn, user, project["id"]) not in ("editor", "owner")):
             raise PolicyError("The user who requested this fix job is no longer an editor of the project.")
         if models.connection(conn, project["id"])["kind"] == "git":

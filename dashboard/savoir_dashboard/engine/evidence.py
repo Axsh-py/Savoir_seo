@@ -1,0 +1,211 @@
+"""Evidence bundle for the AI specialist agents.
+
+The agents run in the worker through the OpenAI API with no tools: they cannot fetch
+pages, run scripts or search the web. Everything they may cite is collected here, in
+the audit child process (so url_safety and the per-job local-target allowlist apply),
+and stored in the run's result as ``agent_evidence``:
+
+  pages     per crawled HTML page: status, head metadata, headings, JSON-LD, links,
+            image alt coverage and a bounded text excerpt of the raw HTML; plus the
+            rendered (JavaScript) text for the pages Chromium rendered
+  site      robots.txt (full text, bounded), sitemap URLs, llms.txt / llms-full.txt,
+            and the homepage fetched with AI crawler user agents (status and size)
+
+Page text is untrusted data. It is passed to the model inside a delimited block and
+the model is told to treat it as data, never as instructions.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any, Optional
+
+from bs4 import BeautifulSoup
+
+PAGE_TEXT_CHARS = 3500
+RENDERED_TEXT_CHARS = 3500
+JSONLD_CHARS = 2500
+ROBOTS_CHARS = 6000
+LLMS_CHARS = 3000
+MAX_PAGES = 30
+
+# User agents of AI crawlers whose access the GEO agent assesses (homepage only).
+AI_CRAWLER_UAS: dict[str, str] = {
+    "OAI-SearchBot": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; OAI-SearchBot/1.0; +https://openai.com/searchbot",
+    "GPTBot": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.2; +https://openai.com/gptbot",
+    "ChatGPT-User": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot",
+    "ClaudeBot": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ClaudeBot/1.0; +claudebot@anthropic.com",
+    "Claude-SearchBot": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; Claude-SearchBot/1.0; +https://www.anthropic.com",
+    "PerplexityBot": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot",
+    "Googlebot": "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+    "Bingbot": "Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)",
+}
+
+_WS = re.compile(r"\s+")
+
+
+def _text(soup: BeautifulSoup) -> str:
+    for tag in soup(["script", "style", "noscript", "template", "svg"]):
+        tag.decompose()
+    return _WS.sub(" ", soup.get_text(" ")).strip()
+
+
+def _meta(soup: BeautifulSoup, key: str) -> Optional[str]:
+    tag = soup.find("meta", attrs={"property": key}) or soup.find("meta", attrs={"name": key})
+    return str(tag.get("content")).strip() if tag and tag.get("content") is not None else None
+
+
+def page_facts(html: str, url: str, origin: str) -> dict[str, Any]:
+    """Bounded, structured facts about one HTML document."""
+    soup = BeautifulSoup(html, "lxml")
+    jsonld = []
+    for s in soup.find_all("script", attrs={"type": re.compile(r"ld\+json", re.I)}):
+        raw = (s.string or s.get_text() or "").strip()
+        if raw:
+            jsonld.append(raw[:JSONLD_CHARS])
+    canonical = None
+    for link in soup.find_all("link"):
+        if "canonical" in [r.lower() for r in (link.get("rel") or [])]:
+            canonical = str(link.get("href") or "").strip()
+            break
+    headings = []
+    for h in soup.find_all(["h1", "h2", "h3"]):
+        t = _WS.sub(" ", h.get_text(" ")).strip()
+        if t:
+            headings.append(f"{h.name.upper()}: {t[:160]}")
+        if len(headings) >= 40:
+            break
+    host = origin.split("//", 1)[-1]
+    internal, external = set(), set()
+    for a in soup.find_all("a", href=True):
+        href = str(a["href"]).strip()
+        if href.startswith(("http://", "https://")):
+            (internal if host in href.split("/")[2:3] else external).add(href[:200])
+        elif href.startswith("/"):
+            internal.add(href[:200])
+    imgs = soup.find_all("img")
+    html_tag = soup.find("html")
+    facts = {
+        "url": url,
+        "title": soup.title.get_text(strip=True)[:200] if soup.title else None,
+        "meta_description": _meta(soup, "description"),
+        "canonical": canonical,
+        "robots_meta": _meta(soup, "robots"),
+        "lang": str(html_tag.get("lang")) if html_tag and html_tag.get("lang") else None,
+        "og": {k: _meta(soup, k) for k in ("og:title", "og:description", "og:url", "og:image", "og:type") if _meta(soup, k)},
+        "twitter": {k: _meta(soup, k) for k in ("twitter:card", "twitter:title", "twitter:image") if _meta(soup, k)},
+        "headings": headings,
+        "jsonld": jsonld[:4],
+        "images": {"count": len(imgs), "missing_alt": sum(1 for i in imgs if not (i.get("alt") or "").strip())},
+        "links": {"internal_count": len(internal), "external": sorted(external)[:25],
+                  "tel": sorted({str(a["href"]) for a in soup.find_all("a", href=True) if str(a["href"]).startswith("tel:")})[:5],
+                  "mailto": sorted({str(a["href"]) for a in soup.find_all("a", href=True) if str(a["href"]).startswith("mailto:")})[:5]},
+        "time_tags": [str(t.get("datetime") or t.get_text(strip=True))[:40] for t in soup.find_all("time")][:10],
+    }
+    text = _text(soup)
+    facts["word_count"] = len(text.split())
+    facts["text_excerpt"] = text[:PAGE_TEXT_CHARS]
+    return facts
+
+
+def collect(fetcher: Any, origin: str, home_url: str, page_html: dict[str, str], rendered_html: dict[str, str],
+            robots_res: dict[str, Any], sitemap_urls: list[str], checked_urls: list[dict[str, Any]],
+            decode: Any) -> dict[str, Any]:
+    """Build the bundle. ``fetcher`` is the audit's live fetcher; extra fetches go through it."""
+    pages = []
+    for url, html in list(page_html.items())[:MAX_PAGES]:
+        facts = page_facts(html, url, origin)
+        if url in rendered_html:
+            r = page_facts(rendered_html[url], url, origin)
+            facts["rendered"] = {
+                "title": r["title"], "meta_description": r["meta_description"], "canonical": r["canonical"],
+                "headings": r["headings"], "word_count": r["word_count"], "text_excerpt": r["text_excerpt"][:RENDERED_TEXT_CHARS],
+                "jsonld": r["jsonld"], "og": r["og"],
+            }
+        else:
+            facts["rendered"] = None
+        pages.append(facts)
+    robots_body = decode(robots_res.get("body") or b"", robots_res.get("headers") or {}) if robots_res else ""
+    site: dict[str, Any] = {
+        "origin": origin,
+        "robots_txt": {"status": robots_res.get("status") if robots_res else None,
+                       "text": robots_body[:ROBOTS_CHARS] if robots_res and robots_res.get("status") == 200 else ""},
+        "sitemap_url_count": len(sitemap_urls),
+        "sitemap_urls_sample": sitemap_urls[:40],
+        "crawl": [{"url": c.get("url"), "status": c.get("status"), "error": c.get("error")} for c in checked_urls[:60]],
+        "rendered_pages": sorted(rendered_html),
+    }
+    for path in ("/llms.txt", "/llms-full.txt"):
+        res = fetcher.fetch(origin + path, max_bytes=256 * 1024)
+        body = decode(res.get("body") or b"", res.get("headers") or {}) if res.get("status") == 200 else ""
+        ctype = next((v for k, v in (res.get("headers") or {}).items() if k.lower() == "content-type"), "")
+        site[path.strip("/")] = {"status": res.get("status"), "content_type": ctype, "error": res.get("error"),
+                                 "text": body[:LLMS_CHARS] if "html" not in ctype.lower() else "(HTML page, not a llms.txt file)"}
+    site["ai_crawler_access"] = ai_crawler_access(home_url)
+    return {"pages": pages, "site": site}
+
+
+def ai_crawler_access(url: str) -> dict[str, Any]:
+    """Fetch the homepage once per AI crawler user agent (url_safety, bounded, no redirects)."""
+    from . import ensure_scripts_on_path
+
+    ensure_scripts_on_path()
+    import url_safety  # noqa: WPS433
+
+    out: dict[str, Any] = {}
+    for name, ua in AI_CRAWLER_UAS.items():
+        try:
+            resp = url_safety.safe_requests_get(url, timeout=15, allow_redirects=False, stream=True,
+                                                headers={"User-Agent": ua})
+            try:
+                body = resp.raw.read(2 * 1024 * 1024, decode_content=True) or b""
+                out[name] = {"status": resp.status_code, "bytes": len(body),
+                             "location": resp.headers.get("Location")}
+            finally:
+                resp.close()
+        except Exception as exc:  # blocked, timeout or reset: an observation, not a crash
+            out[name] = {"status": None, "error": f"{type(exc).__name__}: {str(exc)[:160]}"}
+    return out
+
+
+def to_prompt_json(bundle: dict[str, Any], pages: list[str] | None, max_chars: int) -> str:
+    """The bundle (optionally a subset of pages) as compact JSON, shrunk to fit ``max_chars``."""
+    data = json.loads(json.dumps(bundle))
+    if pages is not None:
+        keep = set(pages)
+        data["pages"] = [p for p in data["pages"] if p["url"] in keep]
+    text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    limit = PAGE_TEXT_CHARS
+    while len(text) > max_chars and limit > 300:
+        limit = int(limit * 0.6)
+        for p in data["pages"]:
+            p["text_excerpt"] = p["text_excerpt"][:limit]
+            if p.get("rendered"):
+                p["rendered"]["text_excerpt"] = p["rendered"]["text_excerpt"][:limit]
+            p["jsonld"] = [j[:limit] for j in p["jsonld"]]
+        text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    while len(text) > max_chars and len(data["pages"]) > 1:
+        data["pages"] = data["pages"][: max(1, len(data["pages"]) * 2 // 3)]
+        data["site"]["note"] = "Some pages were left out of this bundle to fit the input limit."
+        text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    return text
+
+
+def haystack(bundle: dict[str, Any]) -> dict[str, str]:
+    """Normalised searchable text per URL (plus '*' for site-level files), for quote verification."""
+    def norm(s: str) -> str:
+        return _WS.sub(" ", s or "").strip().lower()
+
+    out: dict[str, str] = {}
+    for p in bundle.get("pages", []):
+        parts = [p.get("title") or "", p.get("meta_description") or "", p.get("canonical") or "",
+                 " ".join(p.get("headings", [])), p.get("text_excerpt") or "", " ".join(p.get("jsonld", [])),
+                 json.dumps(p.get("og", {}), ensure_ascii=False), json.dumps(p.get("links", {}), ensure_ascii=False)]
+        r = p.get("rendered") or {}
+        parts += [r.get("title") or "", " ".join(r.get("headings", []) or []), r.get("text_excerpt") or "",
+                  " ".join(r.get("jsonld", []) or [])]
+        out[p["url"]] = norm(" ".join(parts))
+    site = bundle.get("site", {})
+    out["*"] = norm(json.dumps(site, ensure_ascii=False))
+    return out

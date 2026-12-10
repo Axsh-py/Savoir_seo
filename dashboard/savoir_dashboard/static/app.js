@@ -18,6 +18,21 @@
           if (stage) stage.textContent = j.stage || "";
           if (msg) msg.textContent = j.message || "";
           if (status) { status.textContent = j.status; status.className = "pill st-" + j.status; }
+          if (j.agents && j.agents.length) {
+            var table = document.querySelector("[data-agents]");
+            if (!table) { window.location.reload(); return; }  // agents were planned since the page loaded
+            j.agents.forEach(function (a) {
+              var row = table.querySelector('tr[data-agent="' + a.agent + '"]');
+              if (!row) return;
+              var pill = row.querySelector("[data-agent-status]");
+              var cls = a.status === "completed" ? "succeeded" : (a.status === "skipped" ? "blocked" : a.status);
+              if (pill) { pill.textContent = a.status; pill.className = "pill st-" + cls; }
+              var fc = row.querySelector("[data-agent-findings]");
+              if (fc && a.status === "completed") fc.textContent = a.findings;
+              var note = row.querySelector("[data-agent-note]");
+              if (note && a.error) note.textContent = a.error;
+            });
+          }
           if (j.status === "queued" || j.status === "running") { setTimeout(tick, 2000); }
           else { setTimeout(function () { window.location.reload(); }, 800); }
         })

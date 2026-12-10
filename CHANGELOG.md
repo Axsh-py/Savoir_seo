@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Savoir SEO dashboard [1.2.0] - Unreleased
+
+AI specialist agents in audits, through the OpenAI API. The toolkit is unchanged. Schema 2
+databases migrate to schema 3 on start, after an automatic snapshot; existing findings become
+Python-check findings and existing runs are labelled "Python checks only".
+
+### Added
+- Audits can run the repository's specialist agents (`agents/seo-*.md` and the skill reference
+  files they cite) alongside the Python checks, selected as in the `seo-audit` orchestrator:
+  technical, content, schema, sitemap, GEO, agentic and SXO; performance with PageSpeed data;
+  local and e-commerce when their signals are found. Agents that need tools or data the
+  dashboard does not have are listed as skipped, with the reason.
+- Evidence bundle for the agents: page metadata, headings, JSON-LD, links and text (raw and
+  rendered), robots.txt, sitemap URLs, llms.txt / llms-full.txt and AI crawler user-agent access.
+- Per-agent status (queued, running, completed, failed, skipped) on the job and run pages, live.
+- Runs are labelled "AI agent audit", "Incomplete AI agent audit" or "Python checks only";
+  findings show their source (Python check or AI agent) and can be filtered by it.
+- Reports list AI findings with their agent and evidence, and the analysis label.
+- Settings: model and allowed models, concurrency, timeout, bounded retries, output and input
+  limits, per-audit and daily token limits (`.env.openai.example`).
+
+### Security
+- The OpenAI key is read only by the worker (`.env.openai`), never sent to the web app,
+  sandboxd, build containers, the database, logs or reports; `sk-` keys are redacted.
+- AI findings must cite the audited site, their quotes are checked against the evidence, they
+  are proposals only (AI Fix refuses them in the web app and the worker), and they do not
+  change the health score.
+
 ## Savoir SEO dashboard [1.1.0] - Unreleased
 
 Production hardening of the hosted dashboard. The toolkit (plugin, skills, scripts) is unchanged

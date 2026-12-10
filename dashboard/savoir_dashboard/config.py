@@ -64,6 +64,21 @@ class Settings:
     sandbox_url: str = ""
     sandbox_token_file: str = ""
     sandbox_root: str = ""
+    # AI specialist agents for audits (OpenAI API, worker only: the web app never has the key)
+    openai_api_key: str = field(default="", repr=False)
+    openai_base_url: str = "https://api.openai.com/v1"
+    agent_model: str = "gpt-5-mini"
+    agent_models: tuple[str, ...] = field(default_factory=tuple)
+    agent_concurrency: int = 3
+    agent_timeout_s: int = 180
+    agent_max_retries: int = 2
+    agent_max_output_tokens: int = 8000
+    agent_max_input_chars: int = 120000
+    agent_audit_token_limit: int = 600000
+    agent_daily_token_limit: int = 3000000
+    agent_reasoning_effort: str = ""
+    agents_dir: Path = REPO_ROOT / "agents"
+    skills_dir: Path = REPO_ROOT / "skills"
 
     @property
     def db_path(self) -> Path:
@@ -85,6 +100,17 @@ class Settings:
     @property
     def sandbox_configured(self) -> bool:
         return bool(self.sandbox_url)
+
+    @property
+    def agents_configured(self) -> bool:
+        return bool(self.openai_api_key)
+
+    @property
+    def allowed_agent_models(self) -> tuple[str, ...]:
+        """The models an audit may select: the default first, then SAVOIR_SEO_AGENT_MODELS."""
+        out = [self.agent_model]
+        out += [m for m in self.agent_models if m not in out]
+        return tuple(out)
 
 
 def _find_claude_bin() -> str:
@@ -144,6 +170,21 @@ def load_settings() -> Settings:
         sandbox_url=os.environ.get("SAVOIR_SEO_SANDBOX_URL", "").strip().rstrip("/"),
         sandbox_token_file=os.environ.get("SAVOIR_SEO_SANDBOX_TOKEN_FILE", "/control/token").strip(),
         sandbox_root=os.environ.get("SAVOIR_SEO_SANDBOX_ROOT", "").strip(),
+        openai_api_key=(os.environ.get("SAVOIR_SEO_OPENAI_API_KEY") or os.environ.get("OPENAI_API_KEY") or "").strip(),
+        openai_base_url=(os.environ.get("SAVOIR_SEO_OPENAI_BASE_URL", "").strip().rstrip("/")
+                         or "https://api.openai.com/v1"),
+        agent_model=os.environ.get("SAVOIR_SEO_AGENT_MODEL", "").strip() or "gpt-5-mini",
+        agent_models=_list("SAVOIR_SEO_AGENT_MODELS"),
+        agent_concurrency=_int("SAVOIR_SEO_AGENT_CONCURRENCY", 3, 1, 8),
+        agent_timeout_s=_int("SAVOIR_SEO_AGENT_TIMEOUT", 180, 10, 900),
+        agent_max_retries=_int("SAVOIR_SEO_AGENT_MAX_RETRIES", 2, 0, 5),
+        agent_max_output_tokens=_int("SAVOIR_SEO_AGENT_MAX_OUTPUT_TOKENS", 8000, 1000, 64000),
+        agent_max_input_chars=_int("SAVOIR_SEO_AGENT_MAX_INPUT_CHARS", 120000, 20000, 600000),
+        agent_audit_token_limit=_int("SAVOIR_SEO_AGENT_AUDIT_TOKEN_LIMIT", 600000, 10000, 10000000),
+        agent_daily_token_limit=_int("SAVOIR_SEO_AGENT_DAILY_TOKEN_LIMIT", 3000000, 0, 1000000000),
+        agent_reasoning_effort=os.environ.get("SAVOIR_SEO_AGENT_REASONING_EFFORT", "").strip().lower(),
+        agents_dir=Path(os.environ.get("SAVOIR_SEO_AGENTS_DIR") or (REPO_ROOT / "agents")).resolve(),
+        skills_dir=Path(os.environ.get("SAVOIR_SEO_SKILLS_DIR") or (REPO_ROOT / "skills")).resolve(),
     )
 
 

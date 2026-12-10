@@ -20,6 +20,9 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("SAVOIR_SEO_SECRET_KEY", "test-secret-key-" + "x" * 40)
     monkeypatch.delenv("SAVOIR_SEO_ALLOW_LOCAL_TARGETS", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    for var in ("SAVOIR_SEO_OPENAI_API_KEY", "OPENAI_API_KEY", "SAVOIR_SEO_OPENAI_BASE_URL", "SAVOIR_SEO_AGENT_MODEL",
+                "SAVOIR_SEO_AGENT_MODELS", "SAVOIR_SEO_AGENT_DAILY_TOKEN_LIMIT", "SAVOIR_SEO_AGENT_AUDIT_TOKEN_LIMIT"):
+        monkeypatch.delenv(var, raising=False)
     for var in ("SAVOIR_SEO_SANDBOX_URL", "SAVOIR_SEO_SANDBOX_ROOT", "SAVOIR_SEO_ALLOW_LOCAL_REPOS"):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("SAVOIR_SEO_SANDBOX_TOKEN_FILE", str(tmp_path / "control" / "token"))

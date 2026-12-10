@@ -1,0 +1,15 @@
+{# Agent progress table; rows are updated live by app.js on the job page. #}
+<h2>AI specialist agents</h2>
+<table data-agents>
+  <tr><th>Agent</th><th>Status</th><th>Findings</th><th>Tries</th><th>Tokens</th><th>Note</th></tr>
+  {% for a in agent_runs %}
+  <tr data-agent="{{ a.agent }}">
+    <td><span class="src">{{ a.agent }}</span></td>
+    <td><span class="pill st-{{ 'succeeded' if a.status == 'completed' else ('blocked' if a.status == 'skipped' else a.status) }}" data-agent-status>{{ a.status }}</span></td>
+    <td data-agent-findings>{{ a.finding_count if a.status == "completed" else "—" }}{% if a.dropped_count %} <span class="small muted">({{ a.dropped_count }} dropped: no evidence)</span>{% endif %}</td>
+    <td class="small">{{ a.attempts or "—" }}</td>
+    <td class="small">{% if a.input_tokens %}{{ "{:,}".format(a.input_tokens + (a.output_tokens or 0)) }}{% else %}—{% endif %}</td>
+    <td class="small" data-agent-note>{{ a.error or a.reason }}</td>
+  </tr>
+  {% endfor %}
+</table>

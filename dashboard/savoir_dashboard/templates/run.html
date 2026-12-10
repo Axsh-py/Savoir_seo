@@ -5,10 +5,12 @@
 <h1>Audit run {{ run.id }}</h1>
 <p class="sub"><span class="url">{{ run.url }}</span> · {{ run.mode }} audit · {{ run.started_at|ts }} · <span class="pill st-{{ run.status }}">{{ run.status }}</span></p>
 {% if run.status != "succeeded" %}<div class="alert bad">This run did not finish: {{ summary.error|default("unknown error") }}</div>{% endif %}
+{% if run.status == "succeeded" %}{% include "_analysis.html" %}{% endif %}
 {% if summary.scores %}
 <div class="kpis">
-  <div class="kpi"><b>{{ summary.scores.health }}</b><span>health score</span></div>
-  <div class="kpi"><b>{{ all_count }}</b><span>findings</span></div>
+  <div class="kpi"><b>{{ summary.scores.health }}</b><span>health score (Python checks)</span></div>
+  <div class="kpi"><b>{{ source_counts.python }}</b><span>Python findings</span></div>
+  <div class="kpi"><b>{% if analysis.mode == "ai_agents" %}{{ source_counts.ai }}{% else %}—{% endif %}</b><span>AI agent findings</span></div>
   {% for sev in ["Critical", "High", "Medium", "Low"] %}<div class="kpi"><b>{{ summary.scores.severity_counts.get(sev, 0) }}</b><span>{{ sev }}</span></div>{% endfor %}
   <div class="kpi"><b>{{ summary.scores.fixable }}</b><span>auto-fixable</span></div>
   <div class="kpi"><b>{{ summary.pages_checked }}</b><span>pages checked</span></div>
@@ -17,6 +19,18 @@
 Reports: <a href="/projects/{{ project.id }}/runs/{{ run.id }}/report.pdf">PDF</a> · <a href="/projects/{{ project.id }}/runs/{{ run.id }}/report.html">HTML</a> · <a href="/projects/{{ project.id }}/runs/{{ run.id }}/report.xlsx">Excel</a>
 {% if other_runs %} · compare with
   {% for r in other_runs[:3] %}<a href="/projects/{{ project.id }}/compare?a={{ r.id }}&amp;b={{ run.id }}">run {{ r.id }}</a>{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}</p>
+{% endif %}
+
+{% if agent_runs %}
+<details class="card"{% if analysis.status in ("running", "partial", "failed") %} open{% endif %}><summary>AI specialist agents: {{ agent_runs|selectattr("status", "equalto", "completed")|list|length }} completed, {{ agent_runs|selectattr("status", "equalto", "failed")|list|length }} failed, {{ agent_runs|selectattr("status", "equalto", "skipped")|list|length }} skipped</summary>
+{% include "_agents.html" %}
+{% for a in ai_details.get("agents", []) if a.status == "completed" %}
+<h3><span class="src">{{ a.agent }}</span>{% if a.score is not none %} · score {{ a.score }}/100 <span class="small muted">(agent heuristic, not part of the health score)</span>{% endif %}</h3>
+<p class="small">{{ a.summary }}</p>
+{% if a.not_assessed %}<p class="small muted">Not assessed: {% for n in a.not_assessed %}{{ n.item }} ({{ n.reason }}){% if not loop.last %}; {% endif %}{% endfor %}</p>{% endif %}
+{% endfor %}
+<p class="small muted">AI findings are proposals: they cite evidence the audit collected, each quoted excerpt is checked against that evidence, and AI Fix never acts on them. They do not change the health score.</p>
+</details>
 {% endif %}
 
 <details class="card"><summary>Crawl limits, coverage and unavailable data</summary>
@@ -54,6 +68,11 @@ Reports: <a href="/projects/{{ project.id }}/runs/{{ run.id }}/report.pdf">PDF</
   <a href="?severity={{ filters.severity }}&amp;policy={{ filters.policy }}" class="{{ 'on' if not filters.category }}">all</a>
   {% for c in categories %}<a href="?severity={{ filters.severity }}&amp;category={{ c|urlencode }}&amp;policy={{ filters.policy }}" class="{{ 'on' if filters.category == c }}">{{ c }}</a>{% endfor %}
 </div>
+<div class="filters small">Source:
+  <a href="?severity={{ filters.severity }}&amp;category={{ filters.category|urlencode }}&amp;policy={{ filters.policy }}" class="{{ 'on' if not filters.source }}">all</a>
+  <a href="?severity={{ filters.severity }}&amp;category={{ filters.category|urlencode }}&amp;policy={{ filters.policy }}&amp;source=python" class="{{ 'on' if filters.source == 'python' }}">Python checks ({{ source_counts.python }})</a>
+  <a href="?severity={{ filters.severity }}&amp;category={{ filters.category|urlencode }}&amp;policy={{ filters.policy }}&amp;source=ai" class="{{ 'on' if filters.source == 'ai' }}">AI agents ({{ source_counts.ai }})</a>
+</div>
 <div class="filters small">Fix policy:
   <a href="?severity={{ filters.severity }}&amp;category={{ filters.category|urlencode }}" class="{{ 'on' if not filters.policy }}">all</a>
   {% for p in ["auto", "review", "proposal"] %}<a href="?severity={{ filters.severity }}&amp;category={{ filters.category|urlencode }}&amp;policy={{ p }}" class="{{ 'on' if filters.policy == p }}">{{ p }}</a>{% endfor %}
@@ -69,10 +88,10 @@ Reports: <a href="/projects/{{ project.id }}/runs/{{ run.id }}/report.pdf">PDF</
   {% for f in findings %}
   {% set lf = latest_fix.get(f.fingerprint) %}
   <tr>
-    {% if can_fix %}<td><input type="checkbox" name="finding_id" value="{{ f.id }}" aria-label="Select {{ f.title }}"></td>{% endif %}
+    {% if can_fix %}<td>{% if f.source == "ai" %}<input type="checkbox" disabled title="AI Fix does not act on AI-agent findings" aria-label="{{ f.title }} (AI finding, not fixable)">{% else %}<input type="checkbox" name="finding_id" value="{{ f.id }}" aria-label="Select {{ f.title }}">{% endif %}</td>{% endif %}
     <td><span class="pill sev-{{ f.severity }}">{{ f.severity }}</span></td>
     <td><a href="/projects/{{ project.id }}/runs/{{ run.id }}/findings/{{ f.id }}">{{ f.title }}</a><br><span class="small muted">{{ f.message|truncate(180) }}</span>
-      <br><span class="src">{{ f.check_id }}</span> {% if f.evidence.source %}<span class="src">{{ f.evidence.source }}</span>{% endif %}</td>
+      <br>{% if f.source == "ai" %}<span class="pill st-needs_review">AI agent</span> <span class="src">{{ f.agent }}</span> <span class="src">evidence {{ f.evidence.evidence_status }}</span> <span class="src">confidence {{ f.evidence.confidence }}</span>{% else %}<span class="pill st-blocked">Python check</span> <span class="src">{{ f.check_id }}</span> {% if f.evidence.source %}<span class="src">{{ f.evidence.source }}</span>{% endif %}{% endif %}</td>
     <td class="small">{{ f.category }}</td>
     <td class="small">{{ f.urls|length }}</td>
     <td><span class="pill pol-{{ f.fix_policy }}" title="{{ f.policy_reason }}">{{ f.fix_policy }}</span></td>
