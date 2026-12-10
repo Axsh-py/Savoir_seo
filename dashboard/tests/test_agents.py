@@ -213,7 +213,8 @@ def test_findings_must_cite_site_evidence_and_quotes_are_checked():
 
 def test_openai_keys_are_redacted():
     assert FAKE_KEY not in redact(f"Authorization failed for key {FAKE_KEY}")
-    assert "sk-abcdefghijklmnopqrstuvwxyz123456" not in redact("key sk-abcdefghijklmnopqrstuvwxyz123456 leaked")
+    FAKE_LEGACY_KEY = "sk-abcdefghijklmnopqrstuvwxyz123456"
+    assert FAKE_LEGACY_KEY not in redact(f"key {FAKE_LEGACY_KEY} leaked")
 
 
 def test_cancelled_before_start_runs_nothing(fake_openai):
